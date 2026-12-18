@@ -1,6 +1,6 @@
 # bookshelf — Design
 
-> Status: draft v1 · 2026-12-18
+> Status: v1 · 2026-12-18 · phases 1–2 implemented
 
 `bookshelf` is a personal catalog of the books I own, physical and digital. It is
 built so that Claude can read the catalog from any session (via MCP), help add
@@ -300,8 +300,9 @@ internal/
   embed/                 (phase 3) Ollama client, embedding jobs
   lookup/                ISBN metadata: Open Library, Google Books
   cli/                   command tree (fang + cobra), --json output
-  tui/                   Bubble Tea models: library browser, book view, forms
-  mcp/                   MCP server adapter
+  render/                Markdown rendering of books (CLI show, TUI)
+  tui/                   Bubble Tea library browser
+  mcpserver/             MCP server adapter
   httpapi/               (future) read-only JSON API
 web/                     (future) web UI
 .claude/skills/          Claude skills (project scope: available in sessions opened in this repo)
@@ -309,7 +310,7 @@ web/                     (future) web UI
 sqlc.yaml
 ```
 
-**Dependency rule:** `cli`, `tui`, `mcp`, `httpapi` → `catalog` → `store`.
+**Dependency rule:** `cli`, `tui`, `mcpserver`, `httpapi` → `catalog` → `store`.
 Adapters never touch `store` directly; `catalog` never imports an adapter. This
 keeps the future API a thin layer over the same service the CLI and MCP use.
 
@@ -458,30 +459,31 @@ change the catalog by accident.
 
 ### Tools
 
+Book references accept a full ID, the short ID (last 8 characters) or an ISBN.
+
 | Tool | Mode | Input | Output |
 |---|---|---|---|
-| `search` | read | `query`, optional `area`, `topic`, `level`, `limit` | Hits grouped by book with matching TOC entries |
-| `get_book` | read | `id` or `isbn` | Book document without TOC |
-| `get_toc` | read | `book_id`, optional `entry_id`, `max_depth` | TOC subtree |
-| `browse` | read | `area`, `topic`, `level`, `format` | Compact book list |
+| `search` | read | `query`, optional `area`, `topic`, `level`, `format`, `limit`, `entries_per_book` | Hits grouped by book with matching TOC entries and their path |
+| `get_book` | read | `book` | Book document without TOC, plus TOC entry count |
+| `get_toc` | read | `book`, optional `entry_id`, `max_depth` | TOC (sub)tree |
+| `browse` | read | `area`, `topic`, `level`, `format`, `text`, `needs_review`, `limit`, `offset` | Compact book list, paginated |
 | `list_taxonomy` | read | optional `area` | Areas and topic tree with book counts |
-| `related_books` | read | `book_id` | Relations in both directions |
-| `add_book` | write | book document | Created id, validation warnings |
-| `update_book` | write | partial book document | Updated document |
-| `set_topics` | write | `book_id`, topic slugs | — |
-| `manage_topics` | write | create / rename / move / merge | — |
-| `relate_books` | write | `from`, `kind`, `to`, `note` | — |
+| `related_books` | read | `book` | Relations in both directions |
+| `lookup_isbn` | write mode | `isbn` | Draft document from Open Library / Google Books |
+| `add_book` | write | `document` | Created id, validation warnings |
+| `update_book` | write | `book`, `changes` (top-level fields to replace) | Result and updated summary |
+| `manage_topics` | write | `action`: create / update / merge / delete | — |
+| `relate_books` | write | `from`, `kind`, `to`, `note`, `remove` | — |
 
-### Server instructions (draft)
+Results are compact JSON as text only (no duplicated structured content), to
+keep their cost in context low.
 
-> bookshelf is the user's personal library catalog (~500 books, mostly in
-> English: mathematics, computer science, philosophy, fiction). When the user
-> asks about or wants to learn a technical, mathematical or philosophical
-> topic, call `search` (expand the query with English synonyms and related
-> terms) and briefly mention owned books and chapters that are clearly
-> relevant. Do not mention the library when nothing relevant is found, and do
-> not interrupt unrelated tasks. Fetch TOCs with `get_toc` only for the few
-> books you will actually discuss.
+### Server instructions
+
+The instructions sent on initialize live in `internal/mcpserver/server.go`:
+search proactively on technical, mathematical or philosophical topics, always
+with English terms expanded into an FTS5 OR query, mention only clearly
+relevant books, and work in levels (search → get_book → get_toc).
 
 How proactive this should be will be tuned with real use.
 
@@ -520,21 +522,23 @@ The goal is visualization, not data entry (entry happens with Claude).
 
 ## 12. Roadmap
 
-**Phase 1 — Core**
-- [ ] Module, `sqlc.yaml`, goose migrations, `dbtype.UUID`, config resolution
-- [ ] Spike: confirm sqlc handles the UUID override and decide how FTS5 queries are written
-- [ ] `catalog` service: create/update/delete book documents, topics, relations, re-indexing
-- [ ] CLI: `add` (form, `--isbn`, `--json`), `list`, `show`, `search`, `edit`, `rm`, `topics`, `relate`, `stats`, `export`, `import`, `backup`, `reindex`
-- [ ] Seed areas; tests against temporary SQLite databases
+Tracked as GitHub milestones and issues in `rmunoz/bookshelf`.
 
-**Phase 2 — Claude integration**
-- [ ] `bookshelf mcp` with read tools and server instructions; user-scope registration
-- [ ] Skills: `add-book-from-url`, `add-book-from-pdf`
-- [ ] TUI library browser
+**Phase 1 — Core** ✓
+- [x] Module, `sqlc.yaml`, goose migrations, `dbtype.UUID`, config resolution
+- [x] `catalog` service: book documents, topics, relations, re-indexing
+- [x] CLI: `add` (form, `--isbn`, `--json`), `list`, `show`, `search`, `edit`, `rm`, `topics`, `areas`, `relate`, `lookup`, `stats`, `export`, `import`, `backup`, `reindex`
+- [x] Seed areas; tests against temporary SQLite databases
+
+**Phase 2 — Claude integration** ✓
+- [x] `bookshelf mcp` with read tools, write tools behind `--write`, server instructions
+- [x] Skills: `add-book-from-url`, `add-book-from-pdf`
+- [x] TUI library browser
 
 **Phase 3 — Curation and semantics**
-- [ ] MCP write tools (`--write`), `retag-library` and `learning-path` skills
+- [ ] `retag-library` and `learning-path` skills
 - [ ] Ollama embeddings, hybrid search
+- [ ] `add-book-from-photo` skill
 
 **Phase 4 — Usage and beyond**
 - [ ] Readings and notes
@@ -545,8 +549,8 @@ The goal is visualization, not data entry (entry happens with Claude).
 
 ## 13. Open questions
 
-- Initial list of areas (proposal: Mathematics, Computer Science, Physics,
-  Philosophy, Fiction, Non-fiction/Other).
+- Seeded areas: Mathematics, Computer Science, Physics, Philosophy, Fiction,
+  General Non-fiction. Revisit after the first intake sessions.
 - Where PDFs live on disk, so `file_path` can be stored relative to a
   configurable library root.
 - Whether `export` should be one JSON file or one file per book (better git
