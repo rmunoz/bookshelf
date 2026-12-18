@@ -1,0 +1,151 @@
+package mcpserver_test
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/rmunoz/bookshelf/internal/catalog"
+	"github.com/rmunoz/bookshelf/internal/mcpserver"
+	"github.com/rmunoz/bookshelf/internal/store"
+)
+
+func connect(t *testing.T, write bool) *mcp.ClientSession {
+	t.Helper()
+	ctx := t.Context()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+
+	server := mcpserver.New(catalog.New(st), mcpserver.Options{Version: "test", Write: write})
+	st1, st2 := mcp.NewInMemoryTransports()
+	if _, err := server.Connect(ctx, st1, nil); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, st2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cs.Close() })
+	return cs
+}
+
+// call invokes a tool and decodes its JSON text result into out.
+func call(t *testing.T, cs *mcp.ClientSession, name string, args any, out any) {
+	t.Helper()
+	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	text := res.Content[0].(*mcp.TextContent).Text
+	if res.IsError {
+		t.Fatalf("%s: tool error: %s", name, text)
+	}
+	if out != nil {
+		if err := json.Unmarshal([]byte(text), out); err != nil {
+			t.Fatalf("%s: decode %q: %v", name, text, err)
+		}
+	}
+}
+
+func toolNames(t *testing.T, cs *mcp.ClientSession) []string {
+	res, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tl := range res.Tools {
+		names = append(names, tl.Name)
+	}
+	return names
+}
+
+func TestReadOnlyByDefault(t *testing.T) {
+	cs := connect(t, false)
+	names := toolNames(t, cs)
+	if slices.Contains(names, "add_book") || !slices.Contains(names, "search") {
+		t.Fatalf("tools: %v", names)
+	}
+	if !strings.Contains(cs.InitializeResult().Instructions, "bookshelf") {
+		t.Error("missing instructions")
+	}
+}
+
+func TestIntakeFlow(t *testing.T) {
+	cs := connect(t, true)
+
+	call(t, cs, "manage_topics", map[string]any{"action": "create", "name": "Linear Algebra", "area": "mathematics"}, nil)
+	call(t, cs, "manage_topics", map[string]any{"action": "create", "name": "Functional Analysis", "area": "mathematics"}, nil)
+
+	var added catalog.SaveResult
+	call(t, cs, "add_book", map[string]any{"document": map[string]any{
+		"title": "Linear Algebra Done Right", "authors": []any{map[string]any{"name": "Sheldon Axler"}},
+		"isbn13": "9783031410253", "area": "mathematics", "topics": []any{"linear-algebra"},
+		"level":  "introductory", "copies": []any{map[string]any{"format": "physical"}},
+		"toc": []any{map[string]any{"label": "6", "title": "Inner Product Spaces", "children": []any{
+			map[string]any{"label": "6B", "title": "Orthonormal Bases"},
+		}}},
+	}}, &added)
+
+	var second catalog.SaveResult
+	call(t, cs, "add_book", map[string]any{"document": map[string]any{
+		"title": "Introductory Functional Analysis with Applications", "authors": []any{map[string]any{"name": "Erwin Kreyszig"}},
+		"area": "mathematics", "topics": []any{"functional-analysis"}, "copies": []any{map[string]any{"format": "pdf", "file_path": "/x.pdf"}},
+	}}, &second)
+
+	call(t, cs, "relate_books", map[string]any{"from": "9783031410253", "kind": "prerequisite", "to": catalog.ShortID(second.ID)}, nil)
+
+	var search struct {
+		Results []catalog.SearchResult `json:"results"`
+	}
+	call(t, cs, "search", map[string]any{"query": `"orthonormal basis" OR orthonormal`}, &search)
+	if len(search.Results) != 1 || search.Results[0].Book.ID != added.ID || len(search.Results[0].Entries) == 0 {
+		t.Fatalf("search: %+v", search)
+	}
+
+	var toc struct {
+		TOC []catalog.TOCEntry `json:"toc"`
+	}
+	call(t, cs, "get_toc", map[string]any{"book": added.ID.String(), "max_depth": 1}, &toc)
+	if len(toc.TOC) != 1 || toc.TOC[0].Children != nil {
+		t.Fatalf("toc depth 1: %+v", toc)
+	}
+
+	var upd struct {
+		Book catalog.BookSummary `json:"book"`
+	}
+	call(t, cs, "update_book", map[string]any{"book": "9783031410253", "changes": map[string]any{"level": "intermediate"}}, &upd)
+	if upd.Book.Level != catalog.LevelIntermediate {
+		t.Fatalf("update: %+v", upd)
+	}
+
+	var got struct {
+		Book       catalog.Book `json:"book"`
+		TOCEntries int          `json:"toc_entries"`
+	}
+	call(t, cs, "get_book", map[string]any{"book": catalog.ShortID(second.ID)}, &got)
+	if len(got.Book.IncomingRelations) != 1 || got.TOCEntries != 0 {
+		t.Fatalf("get_book: %+v", got)
+	}
+
+	var page struct {
+		Books []catalog.BookSummary `json:"books"`
+		Total int                   `json:"total"`
+	}
+	call(t, cs, "browse", map[string]any{"area": "mathematics", "limit": 1}, &page)
+	if page.Total != 2 || len(page.Books) != 1 {
+		t.Fatalf("browse: %+v", page)
+	}
+
+	// Invalid documents come back as tool errors, not protocol errors.
+	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "add_book", Arguments: map[string]any{"document": map[string]any{"title": "x", "area": "nope"}}})
+	if err != nil || !res.IsError {
+		t.Fatalf("want tool error, got %v %+v", err, res)
+	}
+}
