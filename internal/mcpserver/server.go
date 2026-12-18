@@ -1,0 +1,362 @@
+// Package mcpserver exposes the catalog to Claude as an MCP server.
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"uuid"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/rmunoz/bookshelf/internal/catalog"
+	"github.com/rmunoz/bookshelf/internal/lookup"
+)
+
+const instructions = `bookshelf is the user's personal library catalog: several hundred books they own (physical and PDF), mostly in English — mathematics, computer science, physics, philosophy and fiction — with tables of contents for technical books.
+
+When the user asks about, or wants to learn, a technical, mathematical, scientific or philosophical topic, call search and briefly mention owned books and chapters that are clearly relevant ("you own X; chapter 4 covers this"). Search terms must be in English even if the conversation is not; expand the query with synonyms and related terms using FTS5 syntax, e.g. "hilbert space" OR "inner product space" OR "functional analysis". Do not mention the library when nothing relevant is found, and do not interrupt unrelated tasks.
+
+Work in levels to save context: search (compact hits) → get_book (metadata) → get_toc (only for the few books you will discuss; use max_depth 1 for chapters only). Use list_taxonomy to see areas and topics, and browse to list books by area/topic/level.
+
+Book references accept a full id, the short id (last 8 characters) or an ISBN.`
+
+const writeInstructions = `
+
+Write tools are enabled (intake and curation session). Always reuse existing topics (list_taxonomy) before creating new ones, and show the user what you are about to add or change before calling add_book, update_book, manage_topics or relate_books.`
+
+// Options configures the server.
+type Options struct {
+	Version string
+	Write   bool // expose write tools
+}
+
+// New builds the MCP server.
+func New(svc *catalog.Service, o Options) *mcp.Server {
+	instr := instructions
+	if o.Write {
+		instr += writeInstructions
+	}
+	s := mcp.NewServer(&mcp.Implementation{Name: "bookshelf", Version: o.Version}, &mcp.ServerOptions{Instructions: instr})
+	h := &handlers{svc: svc, lookup: lookup.New()}
+
+	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "search",
+		Description: "Full-text search over the user's books: titles, authors, topics, descriptions and every table-of-contents entry. Returns matching books with their best matching chapters/sections. Use English terms and FTS5 syntax: \"exact phrase\", OR, NOT, prefix*. Plain words must all match (falling back to any).",
+		Annotations: readOnly,
+	}, h.search)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_book",
+		Description: "Full metadata of one book (authors, topics, level, copies, description, relations) without its table of contents.",
+		Annotations: readOnly,
+	}, h.getBook)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_toc",
+		Description: "Table of contents of one book, or the subtree under one entry. Use max_depth 1 for chapters only.",
+		Annotations: readOnly,
+	}, h.getTOC)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "browse",
+		Description: "List books (compact) filtered by area, topic (includes subtopics), level, format or text in title/author. Paginated.",
+		Annotations: readOnly,
+	}, h.browse)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_taxonomy",
+		Description: "Areas and the hierarchical topic vocabulary, with book counts and scope notes.",
+		Annotations: readOnly,
+	}, h.listTaxonomy)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "related_books",
+		Description: "Relations of a book in both directions: prerequisites, follow-ups, companions, alternatives, editions.",
+		Annotations: readOnly,
+	}, h.relatedBooks)
+
+	if o.Write {
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "lookup_isbn",
+			Description: "Fetch public metadata for an ISBN (Open Library, Google Books) as a draft book document. Area, topics, level and copies are left empty.",
+			Annotations: readOnly,
+		}, h.lookupISBN)
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "add_book",
+			Description: "Add a book from a book document. " + documentHelp,
+		}, h.addBook)
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "update_book",
+			Description: "Update a book with a partial document: every top-level field given replaces the stored one (e.g. {\"toc\": [...]} replaces the whole TOC; {\"topics\": [...]} replaces all topics). Keep TOC entry ids when editing an existing TOC.",
+		}, h.updateBook)
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "manage_topics",
+			Description: "Create, update (rename/move/describe), merge or delete topics. Topics are a controlled vocabulary: prefer reusing and merging over creating near-duplicates. Slugs are lowercase-dashed; a parent must be in the same area.",
+		}, h.manageTopics)
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "relate_books",
+			Description: "Add or remove a relation from one book to another. Kinds: prerequisite (from before to), follow_up (to continues from), companion, alternative, new_edition (to is newer).",
+		}, h.relateBooks)
+	}
+	return s
+}
+
+// Run serves over stdio until the client disconnects.
+func Run(ctx context.Context, svc *catalog.Service, o Options) error {
+	return New(svc, o).Run(ctx, &mcp.StdioTransport{})
+}
+
+const documentHelp = `Fields: title (required), subtitle, edition, authors [{name, role: author|editor|translator}], publisher, published_year, isbn13/isbn10, language (default "en"), page_count, area (slug, required), topics [slugs, must exist], primary_topic, level (introductory|intermediate|advanced|reference), description (short, own words), prerequisites, series {name, position}, copies [{format: physical|pdf|epub|other, file_path, url}], toc [{kind: part|chapter|section|appendix|front|back, label, title, page_start, page_end, children: [...]}], relations [{kind, book_id}], source_url, needs_review, review_notes [strings: what is uncertain].`
+
+type handlers struct {
+	svc    *catalog.Service
+	lookup *lookup.Client
+}
+
+// --- read tools ------------------------------------------------------------
+
+type searchIn struct {
+	Query          string `json:"query" jsonschema:"English search terms; FTS5 syntax allowed"`
+	Area           string `json:"area,omitempty" jsonschema:"area slug filter"`
+	Topic          string `json:"topic,omitempty" jsonschema:"topic slug filter (includes subtopics)"`
+	Level          string `json:"level,omitempty" jsonschema:"introductory, intermediate, advanced or reference"`
+	Format         string `json:"format,omitempty" jsonschema:"physical, pdf, epub or other"`
+	Limit          int    `json:"limit,omitempty" jsonschema:"maximum books (default 8)"`
+	EntriesPerBook int    `json:"entries_per_book,omitempty" jsonschema:"maximum TOC entries per book (default 5)"`
+}
+
+func (h *handlers) search(ctx context.Context, _ *mcp.CallToolRequest, in searchIn) (*mcp.CallToolResult, any, error) {
+	if in.Limit == 0 {
+		in.Limit = 8
+	}
+	res, err := h.svc.Search(ctx, catalog.SearchOptions{
+		Query: in.Query, Limit: in.Limit, EntriesPerBook: in.EntriesPerBook,
+		Filter: catalog.Filter{Area: in.Area, Topic: in.Topic, Level: catalog.Level(in.Level), Format: catalog.Format(in.Format)},
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, map[string]any{"results": res, "count": len(res)}, nil
+}
+
+type bookRef struct {
+	Book string `json:"book" jsonschema:"book id, short id (last 8 characters) or ISBN"`
+}
+
+func (h *handlers) getBook(ctx context.Context, _ *mcp.CallToolRequest, in bookRef) (*mcp.CallToolResult, any, error) {
+	b, err := h.svc.FindBook(ctx, in.Book)
+	if err != nil {
+		return nil, nil, err
+	}
+	n := catalog.SummaryOf(b).TOCEntries
+	b.TOC = nil
+	return nil, map[string]any{"book": b, "toc_entries": n}, nil
+}
+
+type tocIn struct {
+	Book     string `json:"book" jsonschema:"book id, short id or ISBN"`
+	EntryID  string `json:"entry_id,omitempty" jsonschema:"only the subtree under this TOC entry id"`
+	MaxDepth int    `json:"max_depth,omitempty" jsonschema:"levels to include (1 = chapters only); 0 for all"`
+}
+
+func (h *handlers) getTOC(ctx context.Context, _ *mcp.CallToolRequest, in tocIn) (*mcp.CallToolResult, any, error) {
+	b, err := h.svc.FindBook(ctx, in.Book)
+	if err != nil {
+		return nil, nil, err
+	}
+	var o catalog.TOCOptions
+	o.MaxDepth = in.MaxDepth
+	if in.EntryID != "" {
+		if o.EntryID, err = uuid.Parse(in.EntryID); err != nil {
+			return nil, nil, fmt.Errorf("entry_id: %w", err)
+		}
+	}
+	toc, err := h.svc.GetTOC(ctx, b.ID, o)
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, map[string]any{"book_id": b.ID, "title": b.Title, "toc": toc}, nil
+}
+
+type browseIn struct {
+	Area        string `json:"area,omitempty" jsonschema:"area slug"`
+	Topic       string `json:"topic,omitempty" jsonschema:"topic slug (includes subtopics)"`
+	Level       string `json:"level,omitempty" jsonschema:"introductory, intermediate, advanced or reference"`
+	Format      string `json:"format,omitempty" jsonschema:"physical, pdf, epub or other"`
+	Text        string `json:"text,omitempty" jsonschema:"substring of title, subtitle or author"`
+	NeedsReview bool   `json:"needs_review,omitempty" jsonschema:"only books flagged for review"`
+	Limit       int    `json:"limit,omitempty" jsonschema:"page size (default 50)"`
+	Offset      int    `json:"offset,omitempty" jsonschema:"items to skip"`
+}
+
+func (h *handlers) browse(ctx context.Context, _ *mcp.CallToolRequest, in browseIn) (*mcp.CallToolResult, any, error) {
+	books, err := h.svc.ListBooks(ctx, catalog.Filter{
+		Area: in.Area, Topic: in.Topic, Level: catalog.Level(in.Level), Format: catalog.Format(in.Format),
+		Text: in.Text, NeedsReview: in.NeedsReview,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	if in.Limit <= 0 {
+		in.Limit = 50
+	}
+	total := len(books)
+	start := min(max(in.Offset, 0), total)
+	end := min(start+in.Limit, total)
+	return nil, map[string]any{"books": books[start:end], "total": total, "offset": start}, nil
+}
+
+type taxonomyIn struct {
+	Area string `json:"area,omitempty" jsonschema:"only this area"`
+}
+
+func (h *handlers) listTaxonomy(ctx context.Context, _ *mcp.CallToolRequest, in taxonomyIn) (*mcp.CallToolResult, any, error) {
+	areas, err := h.svc.ListAreas(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	tree, err := h.svc.TopicTree(ctx, in.Area)
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, map[string]any{"areas": areas, "topics": tree}, nil
+}
+
+func (h *handlers) relatedBooks(ctx context.Context, _ *mcp.CallToolRequest, in bookRef) (*mcp.CallToolResult, any, error) {
+	b, err := h.svc.FindBook(ctx, in.Book)
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, map[string]any{"book_id": b.ID, "title": b.Title, "outgoing": b.Relations, "incoming": b.IncomingRelations}, nil
+}
+
+// --- write tools -----------------------------------------------------------
+
+type isbnIn struct {
+	ISBN string `json:"isbn" jsonschema:"ISBN-10 or ISBN-13"`
+}
+
+func (h *handlers) lookupISBN(ctx context.Context, _ *mcp.CallToolRequest, in isbnIn) (*mcp.CallToolResult, any, error) {
+	res, err := h.lookup.ISBN(ctx, in.ISBN)
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, res, nil
+}
+
+type addIn struct {
+	Document map[string]any `json:"document" jsonschema:"the book document"`
+}
+
+func (h *handlers) addBook(ctx context.Context, _ *mcp.CallToolRequest, in addIn) (*mcp.CallToolResult, any, error) {
+	data, err := json.Marshal(in.Document)
+	if err != nil {
+		return nil, nil, err
+	}
+	b, err := catalog.DecodeBook(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	res, err := h.svc.AddBook(ctx, b)
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, res, nil
+}
+
+type updateIn struct {
+	Book    string         `json:"book" jsonschema:"book id, short id or ISBN"`
+	Changes map[string]any `json:"changes" jsonschema:"top-level fields to replace"`
+}
+
+func (h *handlers) updateBook(ctx context.Context, _ *mcp.CallToolRequest, in updateIn) (*mcp.CallToolResult, any, error) {
+	cur, err := h.svc.FindBook(ctx, in.Book)
+	if err != nil {
+		return nil, nil, err
+	}
+	patch, err := json.Marshal(in.Changes)
+	if err != nil {
+		return nil, nil, err
+	}
+	b, res, err := h.svc.PatchBook(ctx, cur.ID, patch)
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, map[string]any{"result": res, "book": catalog.SummaryOf(b)}, nil
+}
+
+type topicsIn struct {
+	Action      string  `json:"action" jsonschema:"create, update, merge or delete"`
+	Slug        string  `json:"slug,omitempty" jsonschema:"topic to update/merge/delete; for create, optional (derived from name)"`
+	Name        string  `json:"name,omitempty" jsonschema:"create: name; update: new name"`
+	Area        string  `json:"area,omitempty" jsonschema:"create: area slug (required); update: move to this area"`
+	Parent      *string `json:"parent,omitempty" jsonschema:"parent topic slug; on update, empty string moves to the top level"`
+	Description string  `json:"description,omitempty" jsonschema:"scope note: what belongs in this topic"`
+	NewSlug     string  `json:"new_slug,omitempty" jsonschema:"update: new slug"`
+	Into        string  `json:"into,omitempty" jsonschema:"merge: target topic slug"`
+}
+
+func (h *handlers) manageTopics(ctx context.Context, _ *mcp.CallToolRequest, in topicsIn) (*mcp.CallToolResult, any, error) {
+	switch in.Action {
+	case "create":
+		t := catalog.Topic{Slug: in.Slug, Name: in.Name, Area: in.Area, Description: in.Description}
+		if in.Parent != nil {
+			t.Parent = *in.Parent
+		}
+		t, err := h.svc.AddTopic(ctx, t)
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, map[string]any{"created": t.Slug}, nil
+	case "update":
+		var ch catalog.TopicChange
+		str := func(s string) *string {
+			if s == "" {
+				return nil
+			}
+			return &s
+		}
+		ch.Name, ch.Area, ch.Description, ch.Slug, ch.Parent = str(in.Name), str(in.Area), str(in.Description), str(in.NewSlug), in.Parent
+		if err := h.svc.UpdateTopic(ctx, in.Slug, ch); err != nil {
+			return nil, nil, err
+		}
+		return nil, map[string]any{"updated": in.Slug}, nil
+	case "merge":
+		if err := h.svc.MergeTopic(ctx, in.Slug, in.Into); err != nil {
+			return nil, nil, err
+		}
+		return nil, map[string]any{"merged": in.Slug, "into": in.Into}, nil
+	case "delete":
+		if err := h.svc.DeleteTopic(ctx, in.Slug); err != nil {
+			return nil, nil, err
+		}
+		return nil, map[string]any{"deleted": in.Slug}, nil
+	}
+	return nil, nil, fmt.Errorf("unknown action %q (create, update, merge, delete)", in.Action)
+}
+
+type relateIn struct {
+	From   string `json:"from" jsonschema:"book id, short id or ISBN"`
+	Kind   string `json:"kind" jsonschema:"prerequisite, follow_up, companion, alternative or new_edition"`
+	To     string `json:"to" jsonschema:"book id, short id or ISBN"`
+	Note   string `json:"note,omitempty" jsonschema:"why they are related"`
+	Remove bool   `json:"remove,omitempty" jsonschema:"remove the relation instead of adding it"`
+}
+
+func (h *handlers) relateBooks(ctx context.Context, _ *mcp.CallToolRequest, in relateIn) (*mcp.CallToolResult, any, error) {
+	from, err := h.svc.FindBook(ctx, in.From)
+	if err != nil {
+		return nil, nil, err
+	}
+	to, err := h.svc.FindBook(ctx, in.To)
+	if err != nil {
+		return nil, nil, err
+	}
+	kind := catalog.RelationKind(in.Kind)
+	if in.Remove {
+		err = h.svc.Unrelate(ctx, from.ID, kind, to.ID)
+	} else {
+		err = h.svc.Relate(ctx, from.ID, kind, to.ID, in.Note)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, map[string]any{"from": from.Title, "kind": kind, "to": to.Title, "removed": in.Remove}, nil
+}

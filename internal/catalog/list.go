@@ -130,10 +130,11 @@ func (s *Service) Summary(ctx context.Context, id uuid.UUID) (BookSummary, error
 	if err != nil {
 		return BookSummary{}, err
 	}
-	return summarize(b), nil
+	return SummaryOf(b), nil
 }
 
-func summarize(b Book) BookSummary {
+// SummaryOf returns the compact form of a full document.
+func SummaryOf(b Book) BookSummary {
 	sum := BookSummary{
 		ID: b.ID, Title: b.Title, Subtitle: b.Subtitle, Edition: b.Edition, PublishedYear: b.PublishedYear,
 		Area: b.Area, Topics: b.Topics, Level: b.Level, NeedsReview: b.NeedsReview,
