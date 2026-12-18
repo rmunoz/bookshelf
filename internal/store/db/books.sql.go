@@ -527,13 +527,14 @@ func (q *Queries) ListAllBookAuthors(ctx context.Context) ([]ListAllBookAuthorsR
 }
 
 const listAllBookTopics = `-- name: ListAllBookTopics :many
-SELECT bt.book_id, bt.is_primary, t.slug, t.name
+SELECT bt.book_id, bt.topic_id, bt.is_primary, t.slug, t.name
 FROM book_topics bt JOIN topics t ON t.id = bt.topic_id
 ORDER BY bt.book_id, bt.is_primary DESC, t.name
 `
 
 type ListAllBookTopicsRow struct {
 	BookID    dbtype.UUID
+	TopicID   dbtype.UUID
 	IsPrimary bool
 	Slug      string
 	Name      string
@@ -550,6 +551,7 @@ func (q *Queries) ListAllBookTopics(ctx context.Context) ([]ListAllBookTopicsRow
 		var i ListAllBookTopicsRow
 		if err := rows.Scan(
 			&i.BookID,
+			&i.TopicID,
 			&i.IsPrimary,
 			&i.Slug,
 			&i.Name,
@@ -648,7 +650,7 @@ func (q *Queries) ListBookAuthors(ctx context.Context, bookID dbtype.UUID) ([]Li
 }
 
 const listBookTopics = `-- name: ListBookTopics :many
-SELECT bt.book_id, bt.is_primary, t.slug, t.name
+SELECT bt.book_id, bt.topic_id, bt.is_primary, t.slug, t.name
 FROM book_topics bt JOIN topics t ON t.id = bt.topic_id
 WHERE bt.book_id = ?
 ORDER BY bt.is_primary DESC, t.name
@@ -656,6 +658,7 @@ ORDER BY bt.is_primary DESC, t.name
 
 type ListBookTopicsRow struct {
 	BookID    dbtype.UUID
+	TopicID   dbtype.UUID
 	IsPrimary bool
 	Slug      string
 	Name      string
@@ -672,6 +675,7 @@ func (q *Queries) ListBookTopics(ctx context.Context, bookID dbtype.UUID) ([]Lis
 		var i ListBookTopicsRow
 		if err := rows.Scan(
 			&i.BookID,
+			&i.TopicID,
 			&i.IsPrimary,
 			&i.Slug,
 			&i.Name,
