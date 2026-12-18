@@ -73,13 +73,13 @@ DELETE FROM book_topics WHERE book_id = ?;
 INSERT INTO book_topics (book_id, topic_id, is_primary) VALUES (?, ?, ?);
 
 -- name: ListBookTopics :many
-SELECT bt.book_id, bt.is_primary, t.slug, t.name
+SELECT bt.book_id, bt.topic_id, bt.is_primary, t.slug, t.name
 FROM book_topics bt JOIN topics t ON t.id = bt.topic_id
 WHERE bt.book_id = ?
 ORDER BY bt.is_primary DESC, t.name;
 
 -- name: ListAllBookTopics :many
-SELECT bt.book_id, bt.is_primary, t.slug, t.name
+SELECT bt.book_id, bt.topic_id, bt.is_primary, t.slug, t.name
 FROM book_topics bt JOIN topics t ON t.id = bt.topic_id
 ORDER BY bt.book_id, bt.is_primary DESC, t.name;
 
