@@ -100,14 +100,14 @@ func (c *Client) getJSON(ctx context.Context, u string, v any) error {
 // --- Open Library ----------------------------------------------------------
 
 type olBook struct {
-	Title         string `json:"title"`
-	Subtitle      string `json:"subtitle"`
+	Title         string                  `json:"title"`
+	Subtitle      string                  `json:"subtitle"`
 	Authors       []struct{ Name string } `json:"authors"`
 	Publishers    []struct{ Name string } `json:"publishers"`
-	PublishDate   string `json:"publish_date"`
-	NumberOfPages int    `json:"number_of_pages"`
+	PublishDate   string                  `json:"publish_date"`
+	NumberOfPages int                     `json:"number_of_pages"`
 	Subjects      []struct{ Name string } `json:"subjects"`
-	URL           string `json:"url"`
+	URL           string                  `json:"url"`
 	TOC           []struct {
 		Level   int    `json:"level"`
 		Label   string `json:"label"`
