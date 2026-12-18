@@ -87,7 +87,7 @@ func TestIntakeFlow(t *testing.T) {
 	call(t, cs, "add_book", map[string]any{"document": map[string]any{
 		"title": "Linear Algebra Done Right", "authors": []any{map[string]any{"name": "Sheldon Axler"}},
 		"isbn13": "9783031410253", "area": "mathematics", "topics": []any{"linear-algebra"},
-		"level":  "introductory", "copies": []any{map[string]any{"format": "physical"}},
+		"level": "introductory", "copies": []any{map[string]any{"format": "physical"}},
 		"toc": []any{map[string]any{"label": "6", "title": "Inner Product Spaces", "children": []any{
 			map[string]any{"label": "6B", "title": "Orthonormal Bases"},
 		}}},
