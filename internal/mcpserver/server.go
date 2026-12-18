@@ -105,6 +105,16 @@ func Run(ctx context.Context, svc *catalog.Service, o Options) error {
 
 const documentHelp = `Fields: title (required), subtitle, edition, authors [{name, role: author|editor|translator}], publisher, published_year, isbn13/isbn10, language (default "en"), page_count, area (slug, required), topics [slugs, must exist], primary_topic, level (introductory|intermediate|advanced|reference), description (short, own words), prerequisites, series {name, position}, copies [{format: physical|pdf|epub|other, file_path, url}], toc [{kind: part|chapter|section|appendix|front|back, label, title, page_start, page_end, children: [...]}], relations [{kind, book_id}], source_url, needs_review, review_notes [strings: what is uncertain].`
 
+// result returns v as compact JSON text only. Structured content would send
+// the same payload twice and double its cost in the model's context.
+func result(v any) (*mcp.CallToolResult, any, error) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}, nil, nil
+}
+
 type handlers struct {
 	svc    *catalog.Service
 	lookup *lookup.Client
@@ -133,7 +143,7 @@ func (h *handlers) search(ctx context.Context, _ *mcp.CallToolRequest, in search
 	if err != nil {
 		return nil, nil, err
 	}
-	return nil, map[string]any{"results": res, "count": len(res)}, nil
+	return result(map[string]any{"results": res, "count": len(res)})
 }
 
 type bookRef struct {
@@ -147,7 +157,7 @@ func (h *handlers) getBook(ctx context.Context, _ *mcp.CallToolRequest, in bookR
 	}
 	n := catalog.SummaryOf(b).TOCEntries
 	b.TOC = nil
-	return nil, map[string]any{"book": b, "toc_entries": n}, nil
+	return result(map[string]any{"book": b, "toc_entries": n})
 }
 
 type tocIn struct {
@@ -172,7 +182,7 @@ func (h *handlers) getTOC(ctx context.Context, _ *mcp.CallToolRequest, in tocIn)
 	if err != nil {
 		return nil, nil, err
 	}
-	return nil, map[string]any{"book_id": b.ID, "title": b.Title, "toc": toc}, nil
+	return result(map[string]any{"book_id": b.ID, "title": b.Title, "toc": toc})
 }
 
 type browseIn struct {
@@ -200,7 +210,7 @@ func (h *handlers) browse(ctx context.Context, _ *mcp.CallToolRequest, in browse
 	total := len(books)
 	start := min(max(in.Offset, 0), total)
 	end := min(start+in.Limit, total)
-	return nil, map[string]any{"books": books[start:end], "total": total, "offset": start}, nil
+	return result(map[string]any{"books": books[start:end], "total": total, "offset": start})
 }
 
 type taxonomyIn struct {
@@ -216,7 +226,7 @@ func (h *handlers) listTaxonomy(ctx context.Context, _ *mcp.CallToolRequest, in 
 	if err != nil {
 		return nil, nil, err
 	}
-	return nil, map[string]any{"areas": areas, "topics": tree}, nil
+	return result(map[string]any{"areas": areas, "topics": tree})
 }
 
 func (h *handlers) relatedBooks(ctx context.Context, _ *mcp.CallToolRequest, in bookRef) (*mcp.CallToolResult, any, error) {
@@ -224,7 +234,7 @@ func (h *handlers) relatedBooks(ctx context.Context, _ *mcp.CallToolRequest, in 
 	if err != nil {
 		return nil, nil, err
 	}
-	return nil, map[string]any{"book_id": b.ID, "title": b.Title, "outgoing": b.Relations, "incoming": b.IncomingRelations}, nil
+	return result(map[string]any{"book_id": b.ID, "title": b.Title, "outgoing": b.Relations, "incoming": b.IncomingRelations})
 }
 
 // --- write tools -----------------------------------------------------------
@@ -238,7 +248,7 @@ func (h *handlers) lookupISBN(ctx context.Context, _ *mcp.CallToolRequest, in is
 	if err != nil {
 		return nil, nil, err
 	}
-	return nil, res, nil
+	return result(res)
 }
 
 type addIn struct {
@@ -258,7 +268,7 @@ func (h *handlers) addBook(ctx context.Context, _ *mcp.CallToolRequest, in addIn
 	if err != nil {
 		return nil, nil, err
 	}
-	return nil, res, nil
+	return result(res)
 }
 
 type updateIn struct {
@@ -279,7 +289,7 @@ func (h *handlers) updateBook(ctx context.Context, _ *mcp.CallToolRequest, in up
 	if err != nil {
 		return nil, nil, err
 	}
-	return nil, map[string]any{"result": res, "book": catalog.SummaryOf(b)}, nil
+	return result(map[string]any{"result": res, "book": catalog.SummaryOf(b)})
 }
 
 type topicsIn struct {
@@ -304,7 +314,7 @@ func (h *handlers) manageTopics(ctx context.Context, _ *mcp.CallToolRequest, in 
 		if err != nil {
 			return nil, nil, err
 		}
-		return nil, map[string]any{"created": t.Slug}, nil
+		return result(map[string]any{"created": t.Slug})
 	case "update":
 		var ch catalog.TopicChange
 		str := func(s string) *string {
@@ -317,17 +327,17 @@ func (h *handlers) manageTopics(ctx context.Context, _ *mcp.CallToolRequest, in 
 		if err := h.svc.UpdateTopic(ctx, in.Slug, ch); err != nil {
 			return nil, nil, err
 		}
-		return nil, map[string]any{"updated": in.Slug}, nil
+		return result(map[string]any{"updated": in.Slug})
 	case "merge":
 		if err := h.svc.MergeTopic(ctx, in.Slug, in.Into); err != nil {
 			return nil, nil, err
 		}
-		return nil, map[string]any{"merged": in.Slug, "into": in.Into}, nil
+		return result(map[string]any{"merged": in.Slug, "into": in.Into})
 	case "delete":
 		if err := h.svc.DeleteTopic(ctx, in.Slug); err != nil {
 			return nil, nil, err
 		}
-		return nil, map[string]any{"deleted": in.Slug}, nil
+		return result(map[string]any{"deleted": in.Slug})
 	}
 	return nil, nil, fmt.Errorf("unknown action %q (create, update, merge, delete)", in.Action)
 }
@@ -358,5 +368,5 @@ func (h *handlers) relateBooks(ctx context.Context, _ *mcp.CallToolRequest, in r
 	if err != nil {
 		return nil, nil, err
 	}
-	return nil, map[string]any{"from": from.Title, "kind": kind, "to": to.Title, "removed": in.Remove}, nil
+	return result(map[string]any{"from": from.Title, "kind": kind, "to": to.Title, "removed": in.Remove})
 }
