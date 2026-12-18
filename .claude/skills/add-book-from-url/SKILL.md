@@ -17,13 +17,21 @@ repository). If its tools are not available, fall back to the CLI:
 
 For each book:
 
-1. **Fetch the page** the user gave (web fetch). From publisher pages take:
+1. **Read the page** the user gave. Plain web fetching is blocked by some
+   publishers (Springer redirects fetchers to a login/cookie gate): use the
+   built-in browser instead — navigate, decline optional cookies ("Reject
+   optional cookies"), then read the page text. From publisher pages take:
    title, subtitle, edition, authors/editors, publisher, year, ISBNs (prefer
    the edition the user owns — ask if print/eBook ISBNs differ and it
    matters), page count, series, and the **table of contents**.
-   - Springer: the book page lists chapters (sometimes paginated, "Show all"),
-     often with chapter page ranges. Section-level TOCs are in the
-     *Front Matter* PDF; fetching it is a download, so ask the user first.
+   - Springer: the "Bibliographic information" block has hardcover/eBook
+     ISBNs, edition number, series and page count; "Table of contents"
+     lists chapter titles with page ranges but **without chapter numbers**
+     (number them 1..n when the book numbers its chapters, and skip the
+     Front/Back Matter rows). Long books paginate the list ("Show all").
+     Section-level TOCs are in the *Front Matter* PDF; fetching it is a
+     download, so ask the user first — or offer `add-book-from-pdf` if they
+     own the PDF.
    - O'Reilly/Manning: the TOC is on the page (chapters and sections).
    - Store pages rarely have a TOC: say so and offer `add-book-from-pdf`.
 2. **`lookup_isbn`** to fill gaps (it may also return a TOC from Open Library).
@@ -55,7 +63,8 @@ For each book:
 - **prerequisites**: short free text for technical books.
 - **copies**: ask which formats the user owns (physical, PDF…) and, for PDFs,
   the file path — unless they already said.
-- **series** for fiction (name and position).
+- **series**: fiction series with position, or an academic series
+  (e.g. "Undergraduate Texts in Mathematics") without position.
 - Anything uncertain → `needs_review: true` with one `review_notes` line per
   doubt ("Section page numbers missing", "Could be 2nd or 3rd edition").
 
