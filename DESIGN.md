@@ -1,0 +1,553 @@
+# bookshelf — Design
+
+> Status: draft v1 · 2026-12-18
+
+`bookshelf` is a personal catalog of the books I own, physical and digital. It is
+built so that Claude can read the catalog from any session (via MCP), help add
+books with almost no manual typing (via skills), and design learning paths at
+chapter granularity using the tables of contents of the books I already have.
+
+---
+
+## 1. Goals and non-goals
+
+### Goals
+
+- Keep a reliable catalog of ~500 books (growing every month): metadata,
+  authors, topics and — for technical books — the full table of contents.
+- **Near-zero manual entry.** Claude extracts metadata and TOCs from a
+  publisher URL, a PDF or an ISBN; I only fill gaps Claude flags.
+- **Available everywhere.** Any Claude session can query the catalog through
+  an MCP server and remind me of relevant books ("you own X, chapter 4 covers
+  this").
+- **Learning paths at chapter level**, built only from what I own, with
+  explicit gaps ("nothing in your library covers Y; consider Z").
+- **Context-efficient retrieval.** The catalog never needs to be loaded into
+  context in full: search returns compact hits, details are fetched on demand.
+- A clean core that a future read-only HTTP API and web UI can reuse.
+
+### Non-goals (for now)
+
+- Physical location of books.
+- Reading status and notes (phase 4; the schema leaves room for them).
+- Multi-user, sync or hosting. It is a local, single-user tool.
+- Manual data entry UX beyond basic forms — entry happens with Claude.
+
+### Conventions
+
+- **Everything is in English**: code, identifiers, comments, docs, CLI output,
+  skills, MCP tool descriptions, and catalog data (topic names, descriptions).
+- Latest Go (1.27), idiomatic, standard library first.
+- IDs are **UUIDv7** from the standard library `uuid` package.
+
+---
+
+## 2. Domain model
+
+```
+            ┌────────┐ 1     * ┌──────────┐
+            │ areas  │────────<│  topics  │──┐ parent (tree)
+            └────────┘         └──────────┘<─┘
+                 │1                 │*
+                 │                  │
+                 │*                 │*
+┌──────────┐ *  ┌────────┐ *   ┌──────────────┐
+│ authors  │───<│ books  │>────│ book_topics  │
+└──────────┘    └────────┘     └──────────────┘
+  (book_authors)  │ │ │ │
+                  │ │ │ └──< book_relations >── books
+                  │ │ └────< toc_entries (tree)
+                  │ └──────< copies (physical | pdf | epub)
+                  └────────> series
+```
+
+| Concept | Meaning |
+|---|---|
+| **Book** | One edition of a work (ISBN level). "Linear Algebra Done Right, 4th ed." |
+| **Copy** | Something I own of that book: a physical copy and/or a PDF/EPUB file. A book can have both. |
+| **Area** | Closed, small set of top-level fields: Mathematics, Computer Science, Physics, Philosophy, Fiction… Exactly one per book. |
+| **Topic** | Controlled vocabulary, hierarchical, scoped to an area: Mathematics → Analysis → Functional Analysis. Books have many topics, one of them primary. |
+| **TOC entry** | One node of the table of contents (part, chapter, section…), ordered, with optional page numbers. |
+| **Book relation** | Typed edge between two books: prerequisite, follow-up, companion, alternative, same series. Powers learning paths and the future "related books" view. |
+| **Series** | For fiction mostly: name plus position of each book. |
+
+Topics are only created deliberately (by Claude during intake or retagging, or
+by me). Intake must use existing topics or explicitly propose new ones; this
+keeps the vocabulary clean and makes retagging sessions tractable.
+
+### Ownership vs. usage
+
+The catalog (what I own) is kept strictly apart from usage data (what I read,
+what I think). Phase 4 adds `readings` and `notes` tables that reference books
+and TOC entries but never modify catalog tables.
+
+---
+
+## 3. Storage
+
+- **SQLite** is the source of truth, via `modernc.org/sqlite` (pure Go, no cgo,
+  FTS5 included).
+- Connection pragmas: `journal_mode=WAL`, `foreign_keys=ON`,
+  `busy_timeout=5000`, `synchronous=NORMAL`.
+- **Migrations**: `pressly/goose` with SQL files embedded via `embed`, applied
+  automatically on open.
+- **Queries**: `sqlc` generates typed Go code from `.sql` query files. Anything
+  sqlc cannot parse (FTS5 `MATCH` and `bm25()` are likely candidates) lives in a
+  small hand-written file in the same package, with the same style.
+
+### Database location
+
+Resolved in this order:
+
+1. `--db <path>` flag
+2. `BOOKSHELF_DB` environment variable
+3. `db_path` in `$XDG_CONFIG_HOME/bookshelf/config.toml` (default `~/.config/bookshelf/config.toml`)
+4. Default: `$XDG_DATA_HOME/bookshelf/bookshelf.db` (default `~/.local/share/bookshelf/bookshelf.db`)
+
+### Backups and export
+
+- `bookshelf backup [dest]` — consistent snapshot with `VACUUM INTO`, timestamped
+  file name by default.
+- `bookshelf export` — the whole catalog as JSON (one array of book documents,
+  plus areas and topics). Diff-friendly, so it can be committed to a git repo.
+- `bookshelf import` — inverse of export; idempotent by book ID.
+
+### IDs
+
+Primary keys are UUIDv7 (`uuid.NewV7()`), stored as canonical `TEXT`: readable
+from the `sqlite3` shell, time-ordered, and stable across export/import. The
+standard library `uuid.UUID` implements `encoding.TextMarshaler` but not
+`database/sql` interfaces, so `internal/store/dbtype` defines a thin `UUID`
+type that adds `Scan`/`Value`, wired into sqlc through type overrides.
+
+Timestamps are stored as `DATETIME` (RFC 3339 in UTC), set by the application.
+
+---
+
+## 4. Schema (v1)
+
+```sql
+-- 00001_init.sql
+
+CREATE TABLE areas (
+    id          TEXT PRIMARY KEY,             -- UUIDv7
+    slug        TEXT NOT NULL UNIQUE,         -- 'mathematics'
+    name        TEXT NOT NULL,                -- 'Mathematics'
+    description TEXT,
+    created_at  DATETIME NOT NULL
+);
+
+CREATE TABLE topics (
+    id          TEXT PRIMARY KEY,
+    area_id     TEXT NOT NULL REFERENCES areas(id),
+    parent_id   TEXT REFERENCES topics(id),   -- NULL = top-level within the area
+    slug        TEXT NOT NULL UNIQUE,         -- 'functional-analysis'
+    name        TEXT NOT NULL,                -- 'Functional Analysis'
+    description TEXT,                         -- scope note, helps consistent tagging
+    created_at  DATETIME NOT NULL,
+    updated_at  DATETIME NOT NULL
+);
+CREATE INDEX topics_area_idx   ON topics(area_id);
+CREATE INDEX topics_parent_idx ON topics(parent_id);
+
+CREATE TABLE series (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE,
+    created_at DATETIME NOT NULL
+);
+
+CREATE TABLE books (
+    id              TEXT PRIMARY KEY,
+    title           TEXT NOT NULL,
+    subtitle        TEXT,
+    area_id         TEXT NOT NULL REFERENCES areas(id),
+    publisher       TEXT,
+    published_year  INTEGER,
+    edition         TEXT,                     -- '4th'
+    isbn13          TEXT UNIQUE,
+    isbn10          TEXT,
+    language        TEXT NOT NULL DEFAULT 'en', -- BCP 47
+    page_count      INTEGER,
+    level           TEXT CHECK (level IN ('introductory', 'intermediate', 'advanced', 'reference')),
+    description     TEXT,                     -- short summary, in our own words
+    prerequisites   TEXT,                     -- free text: "single-variable calculus, proofs"
+    series_id       TEXT REFERENCES series(id),
+    series_position REAL,                     -- REAL allows 2.5 novellas
+    source_url      TEXT,                     -- where metadata was extracted from
+    needs_review    INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1)),
+    review_notes    TEXT,                     -- what Claude was unsure about
+    created_at      DATETIME NOT NULL,
+    updated_at      DATETIME NOT NULL
+);
+CREATE INDEX books_area_idx   ON books(area_id);
+CREATE INDEX books_series_idx ON books(series_id);
+
+CREATE TABLE authors (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,                 -- 'Sheldon Axler'
+    sort_name  TEXT NOT NULL,                 -- 'Axler, Sheldon'
+    created_at DATETIME NOT NULL,
+    UNIQUE (name)
+);
+
+CREATE TABLE book_authors (
+    book_id   TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    author_id TEXT NOT NULL REFERENCES authors(id),
+    role      TEXT NOT NULL DEFAULT 'author' CHECK (role IN ('author', 'editor', 'translator')),
+    position  INTEGER NOT NULL,               -- order on the cover
+    PRIMARY KEY (book_id, author_id, role)
+);
+CREATE INDEX book_authors_author_idx ON book_authors(author_id);
+
+CREATE TABLE book_topics (
+    book_id    TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    topic_id   TEXT NOT NULL REFERENCES topics(id),
+    is_primary INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
+    PRIMARY KEY (book_id, topic_id)
+);
+CREATE INDEX book_topics_topic_idx ON book_topics(topic_id);
+CREATE UNIQUE INDEX book_topics_one_primary ON book_topics(book_id) WHERE is_primary = 1;
+
+CREATE TABLE copies (
+    id          TEXT PRIMARY KEY,
+    book_id     TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    format      TEXT NOT NULL CHECK (format IN ('physical', 'pdf', 'epub', 'other')),
+    file_path   TEXT,                         -- local path for digital copies
+    url         TEXT,                         -- e.g. SpringerLink page
+    acquired_on DATE,
+    notes       TEXT,
+    created_at  DATETIME NOT NULL
+);
+CREATE INDEX copies_book_idx ON copies(book_id);
+
+CREATE TABLE toc_entries (
+    id         TEXT PRIMARY KEY,
+    book_id    TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    parent_id  TEXT REFERENCES toc_entries(id) ON DELETE CASCADE,
+    ordinal    INTEGER NOT NULL,              -- pre-order index within the book: ORDER BY ordinal renders the tree
+    depth      INTEGER NOT NULL,              -- 0 = part/chapter top level
+    kind       TEXT NOT NULL DEFAULT 'section'
+               CHECK (kind IN ('part', 'chapter', 'section', 'appendix', 'front', 'back')),
+    label      TEXT,                          -- '3', '3.2', 'A', 'II'
+    title      TEXT NOT NULL,
+    page_start INTEGER,
+    page_end   INTEGER,
+    UNIQUE (book_id, ordinal)
+);
+CREATE INDEX toc_entries_parent_idx ON toc_entries(parent_id);
+
+CREATE TABLE book_relations (
+    from_book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    to_book_id   TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL CHECK (kind IN (
+                     'prerequisite',  -- from should be read before to
+                     'follow_up',     -- to continues where from ends
+                     'companion',     -- read side by side (e.g. exercises, solutions)
+                     'alternative',   -- covers similar ground at a similar level
+                     'new_edition'    -- to is a newer edition of from
+                 )),
+    note         TEXT,
+    created_at   DATETIME NOT NULL,
+    PRIMARY KEY (from_book_id, to_book_id, kind),
+    CHECK (from_book_id <> to_book_id)
+);
+CREATE INDEX book_relations_to_idx ON book_relations(to_book_id);
+
+-- Full-text index. Maintained by the application (see §6), not by triggers:
+-- every catalog write re-indexes the affected book inside the same transaction.
+CREATE VIRTUAL TABLE search_fts USING fts5(
+    book_id      UNINDEXED,
+    toc_entry_id UNINDEXED,                   -- NULL for the book-level row
+    title,                                    -- book title+subtitle, or TOC entry title
+    body,                                     -- book row: authors, topics, description; TOC row: book title + ancestor titles
+    tokenize = 'porter unicode61 remove_diacritics 2'
+);
+```
+
+### Reserved for later phases (not in v1)
+
+```sql
+-- Phase 3: semantic search
+CREATE TABLE toc_embeddings (
+    toc_entry_id TEXT PRIMARY KEY REFERENCES toc_entries(id) ON DELETE CASCADE,
+    model        TEXT NOT NULL,               -- 'nomic-embed-text'
+    dims         INTEGER NOT NULL,
+    content_hash TEXT NOT NULL,               -- re-embed only when the source text changes
+    vector       BLOB NOT NULL                -- little-endian float32[dims]
+);
+
+-- Phase 4: usage, kept apart from the catalog
+CREATE TABLE readings (id, book_id, status /* want|reading|finished|abandoned|reference */,
+                       started_on, finished_on, rating, created_at, updated_at);
+CREATE TABLE notes    (id, book_id, toc_entry_id NULL, body, created_at, updated_at);
+```
+
+---
+
+## 5. Architecture
+
+```
+cmd/bookshelf/            main: wires config, store, catalog, and the CLI root
+internal/
+  config/                db path resolution, config.toml
+  store/                 database access
+    migrations/          goose .sql files (embedded)
+    queries/             sqlc .sql files
+    db/                  sqlc-generated code (do not edit)
+    dbtype/              UUID and other column types
+  catalog/               domain types + service: the use cases every adapter calls
+  search/                FTS query building and ranking; later hybrid FTS + vectors
+  embed/                 (phase 3) Ollama client, embedding jobs
+  lookup/                ISBN metadata: Open Library, Google Books
+  cli/                   command tree (fang + cobra), --json output
+  tui/                   Bubble Tea models: library browser, book view, forms
+  mcp/                   MCP server adapter
+  httpapi/               (future) read-only JSON API
+web/                     (future) web UI
+.claude/skills/          Claude skills (project scope: available in sessions opened in this repo)
+.mcp.json                project-scope MCP registration (write mode, for intake sessions)
+sqlc.yaml
+```
+
+**Dependency rule:** `cli`, `tui`, `mcp`, `httpapi` → `catalog` → `store`.
+Adapters never touch `store` directly; `catalog` never imports an adapter. This
+keeps the future API a thin layer over the same service the CLI and MCP use.
+
+### Libraries
+
+| Concern | Choice |
+|---|---|
+| CLI framework | `github.com/charmbracelet/fang` (on top of `spf13/cobra`) |
+| TUI | `charm.land/bubbletea/v2`, `charm.land/bubbles/v2` |
+| Styling, tables, trees | `charm.land/lipgloss/v2` (incl. `table`, `tree`) |
+| Forms | `charm.land/huh/v2` |
+| Markdown rendering | `charm.land/glamour/v2` |
+| Logging | `log/slog` (with `charmbracelet/log` handler for the terminal) |
+| SQLite driver | `modernc.org/sqlite` |
+| Migrations | `github.com/pressly/goose/v3` |
+| Query codegen | `sqlc` |
+| MCP | `github.com/modelcontextprotocol/go-sdk` |
+| UUIDs | standard library `uuid` (v7) |
+| HTTP (future) | standard library `net/http` (method + path patterns) |
+
+---
+
+## 6. Search
+
+### Levels, not dumps
+
+Retrieval is layered so that a learning-path session costs a few thousand
+tokens, not the whole catalog (~500 books × 2–5k tokens of TOC each):
+
+1. **`search`** → compact hits: book (id, title, authors, year, level) and the
+   matching TOC entries (label, title, pages), with a snippet. Grouped by book,
+   capped by default.
+2. **`get_book`** → full metadata, topics, copies, relations. No TOC.
+3. **`get_toc`** → the TOC of one book, optionally only a subtree or up to a
+   depth (e.g. chapters only).
+
+### Phase 1: FTS5 + client-side query expansion
+
+- One FTS row per book (title/subtitle; authors, topics, description) and one
+  per TOC entry (its title; the book title and ancestor titles as context).
+- Ranking with `bm25()`, title weighted higher than body; results grouped by
+  book, best entry first.
+- The client (Claude) does query expansion: a question in Spanish about
+  "espacios de Hilbert" becomes `"hilbert space" OR "inner product space" OR
+  "functional analysis"`. The MCP tool description says so explicitly.
+- Filters: area, topic (including descendants), level, format.
+
+### Phase 3: semantic search (hybrid)
+
+- Embeddings with **Ollama, locally** (`nomic-embed-text` to start; model name
+  is configurable and stored per vector so it can be changed later).
+- Granularity: chapter-level TOC entries (depth ≤ 1), embedded as
+  `"<book title> — <chapter title>: <section titles…>"`; plus one vector per
+  book from its description and topics.
+- ~15k vectors: brute-force cosine similarity in Go, no vector extension needed.
+- Hybrid ranking: Reciprocal Rank Fusion of FTS and vector results.
+- `bookshelf embed` computes missing/stale vectors (by `content_hash`); search
+  degrades gracefully to FTS-only if Ollama is not running.
+
+---
+
+## 7. Interchange format: the book document
+
+A single JSON shape is used by `add --json`, `export`/`import`, and the MCP
+write tools. Skills produce it; the catalog validates and stores it.
+
+```json
+{
+  "id": "019b2c3e-7a10-7c3e-9f5e-2a4d1c0b9e11",
+  "title": "Linear Algebra Done Right",
+  "edition": "4th",
+  "authors": [{ "name": "Sheldon Axler", "role": "author" }],
+  "publisher": "Springer",
+  "published_year": 2024,
+  "isbn13": "9783031410253",
+  "language": "en",
+  "area": "mathematics",
+  "topics": ["linear-algebra"],
+  "primary_topic": "linear-algebra",
+  "level": "introductory",
+  "prerequisites": "Comfort with proofs.",
+  "description": "Operator-centric introduction to linear algebra that avoids determinants until late.",
+  "copies": [
+    { "format": "physical" },
+    { "format": "pdf", "file_path": "~/Books/axler-ladr-4e.pdf", "url": "https://link.springer.com/book/10.1007/978-3-031-41026-0" }
+  ],
+  "toc": [
+    { "kind": "chapter", "label": "1", "title": "Vector Spaces", "page_start": 1, "children": [
+      { "kind": "section", "label": "1A", "title": "R^n and C^n", "page_start": 2 }
+    ]}
+  ],
+  "relations": [],
+  "source_url": "https://link.springer.com/book/10.1007/978-3-031-41026-0",
+  "needs_review": true,
+  "review_notes": ["Page numbers for chapter 8 missing in source."]
+}
+```
+
+- `id` is optional on create (generated) and required on update.
+- `area` and `topics` are slugs; unknown slugs are rejected unless
+  `"create_topics": true` is passed with full topic definitions.
+- `toc` is nested in the document and flattened to `ordinal`/`depth` on store.
+
+---
+
+## 8. CLI and TUI
+
+Running `bookshelf` with no arguments opens the **TUI library browser**:
+filterable list (area, topic, level, format), book detail pane, collapsible TOC
+tree, live full-text search.
+
+| Command | Description |
+|---|---|
+| `bookshelf add` | Interactive form (`huh`). `--isbn <isbn>` pre-fills from Open Library / Google Books. `--json <file\|->` adds a book document. |
+| `bookshelf list` | Table of books with filters: `--area`, `--topic`, `--level`, `--format`, `--needs-review`. |
+| `bookshelf show <id\|isbn>` | Book detail rendered with glamour; `--toc` to include the TOC. |
+| `bookshelf search <query>` | Full-text (later hybrid) search, grouped by book. |
+| `bookshelf edit <id>` | Opens the book document in `$EDITOR`, validates, saves. |
+| `bookshelf rm <id>` | Delete a book (with confirmation). |
+| `bookshelf topics` | `list` (tree with counts), `add`, `rename`, `move`, `merge`. |
+| `bookshelf relate <from> <kind> <to>` | Add or remove (`--remove`) a book relation. |
+| `bookshelf stats` | Counts by area, topic, format, level; books needing review. |
+| `bookshelf export` / `import` | JSON export / import of the full catalog. |
+| `bookshelf backup [dest]` | Snapshot with `VACUUM INTO`. |
+| `bookshelf reindex` | Rebuild the FTS index. |
+| `bookshelf embed` | (phase 3) Compute missing embeddings via Ollama. |
+| `bookshelf mcp` | Run the MCP server over stdio. |
+
+Every read command supports `--json` so skills and scripts get stable,
+machine-readable output. Human output uses lipgloss tables and trees.
+
+---
+
+## 9. MCP server
+
+`bookshelf mcp` runs an MCP server over stdio, registered at user scope so it is
+available in every Claude session:
+
+```sh
+claude mcp add --scope user bookshelf -- bookshelf mcp
+```
+
+Read-only by default; write tools are exposed only with `bookshelf mcp --write`
+(used by intake and retagging sessions), so an unrelated session can never
+change the catalog by accident.
+
+### Tools
+
+| Tool | Mode | Input | Output |
+|---|---|---|---|
+| `search` | read | `query`, optional `area`, `topic`, `level`, `limit` | Hits grouped by book with matching TOC entries |
+| `get_book` | read | `id` or `isbn` | Book document without TOC |
+| `get_toc` | read | `book_id`, optional `entry_id`, `max_depth` | TOC subtree |
+| `browse` | read | `area`, `topic`, `level`, `format` | Compact book list |
+| `list_taxonomy` | read | optional `area` | Areas and topic tree with book counts |
+| `related_books` | read | `book_id` | Relations in both directions |
+| `add_book` | write | book document | Created id, validation warnings |
+| `update_book` | write | partial book document | Updated document |
+| `set_topics` | write | `book_id`, topic slugs | — |
+| `manage_topics` | write | create / rename / move / merge | — |
+| `relate_books` | write | `from`, `kind`, `to`, `note` | — |
+
+### Server instructions (draft)
+
+> bookshelf is the user's personal library catalog (~500 books, mostly in
+> English: mathematics, computer science, philosophy, fiction). When the user
+> asks about or wants to learn a technical, mathematical or philosophical
+> topic, call `search` (expand the query with English synonyms and related
+> terms) and briefly mention owned books and chapters that are clearly
+> relevant. Do not mention the library when nothing relevant is found, and do
+> not interrupt unrelated tasks. Fetch TOCs with `get_toc` only for the few
+> books you will actually discuss.
+
+How proactive this should be will be tuned with real use.
+
+---
+
+## 10. Claude skills
+
+Kept in `.claude/skills/` in this repo (English), so they are available in any
+Claude session opened in this repository. Intake and retagging happen here; the
+repo's `.mcp.json` registers the server with `--write` for those sessions.
+Copying a skill (e.g. `learning-path`) to `~/.claude/skills/` makes it global.
+
+| Skill | Purpose |
+|---|---|
+| `add-book-from-url` | Given a publisher page (Springer, O'Reilly, Manning, CUP…), extract metadata and TOC, propose area/topics/level/relations against the existing taxonomy, flag uncertainties, show a summary, and add the book after confirmation. |
+| `add-book-from-pdf` | Extract the TOC (and metadata from front matter) from a PDF or a few pages of it; same flow. |
+| `add-book-from-photo` | (later) Covers or a shelf of spines → ISBNs → batch intake. |
+| `retag-library` | Review the taxonomy: singleton topics, near-duplicates, overly broad topics, untagged or `needs_review` books. Propose merges/splits/moves; apply after approval. |
+| `learning-path` | For a goal, search the catalog, read the relevant TOCs, and produce an ordered chapter-level path using owned books, with prerequisites and explicit gaps (books worth acquiring). |
+
+---
+
+## 11. Future: web UI (read-only)
+
+The goal is visualization, not data entry (entry happens with Claude).
+
+- `bookshelf serve` exposes a read-only JSON API (`internal/httpapi`) over the
+  same `catalog` service, plus a small web UI.
+- Views: library grid by area/topic; book page with cover, metadata, TOC and
+  **related books** (Manning-style); topic tree; relation graph between books
+  (prerequisites/follow-ups as a directed graph, so learning paths are visible).
+- `book_relations` and the topic tree are what make these views possible,
+  which is why they are in the v1 schema.
+
+---
+
+## 12. Roadmap
+
+**Phase 1 — Core**
+- [ ] Module, `sqlc.yaml`, goose migrations, `dbtype.UUID`, config resolution
+- [ ] Spike: confirm sqlc handles the UUID override and decide how FTS5 queries are written
+- [ ] `catalog` service: create/update/delete book documents, topics, relations, re-indexing
+- [ ] CLI: `add` (form, `--isbn`, `--json`), `list`, `show`, `search`, `edit`, `rm`, `topics`, `relate`, `stats`, `export`, `import`, `backup`, `reindex`
+- [ ] Seed areas; tests against temporary SQLite databases
+
+**Phase 2 — Claude integration**
+- [ ] `bookshelf mcp` with read tools and server instructions; user-scope registration
+- [ ] Skills: `add-book-from-url`, `add-book-from-pdf`
+- [ ] TUI library browser
+
+**Phase 3 — Curation and semantics**
+- [ ] MCP write tools (`--write`), `retag-library` and `learning-path` skills
+- [ ] Ollama embeddings, hybrid search
+
+**Phase 4 — Usage and beyond**
+- [ ] Readings and notes
+- [ ] Tool to read pages from my PDFs
+- [ ] Read-only HTTP API and web UI
+
+---
+
+## 13. Open questions
+
+- Initial list of areas (proposal: Mathematics, Computer Science, Physics,
+  Philosophy, Fiction, Non-fiction/Other).
+- Where PDFs live on disk, so `file_path` can be stored relative to a
+  configurable library root.
+- Whether `export` should be one JSON file or one file per book (better git
+  diffs).
