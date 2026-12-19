@@ -103,7 +103,7 @@ topics and tables of contents. Run it without arguments to browse the library.`,
 	add("usage", newReadCmd(a), newReadingCmd(a), newNotesCmd(a))
 	add("taxonomy", newAreasCmd(a), newTopicsCmd(a))
 	add("data", newStatsCmd(a), newExportCmd(a), newImportCmd(a), newBackupCmd(a), newReindexCmd(a), newEmbedCmd(a))
-	add("integrations", newMCPCmd(a), newServeCmd(a))
+	add("integrations", newMCPCmd(a), newServeCmd(a), newServiceCmd(a))
 	return root
 }
 

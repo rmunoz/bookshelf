@@ -547,6 +547,10 @@ Copying a skill (e.g. `learning-path`) to `~/.claude/skills/` makes it global.
 
 The goal is visualization, not data entry (entry happens with Claude).
 `bookshelf serve [--addr 127.0.0.1:7878] [--open] [--no-covers]`.
+`bookshelf service install|uninstall|status` (`internal/service`) runs it as a
+macOS LaunchAgent (`RunAtLoad`, `KeepAlive`, loopback only); reinstalling
+restarts it on the new binary. The MCP server stays a stdio subprocess started
+by each client, so it needs no service.
 
 - **API** (`internal/httpapi`, stdlib `ServeMux`, GET only): `config`,
   `stats`, `taxonomy`, `books` (filters), `books/{ref}`, `books/{ref}/related`,
