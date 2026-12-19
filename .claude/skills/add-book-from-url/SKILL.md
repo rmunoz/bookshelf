@@ -127,3 +127,6 @@ Needs review: —
 For several books, use one table. After the user confirms: `manage_topics`
 (new topics) → `add_book` → `relate_books`. Report each saved book's short id
 and any warnings returned. Ask only about what you could not determine.
+Then refresh semantic search with `bookshelf embed` (Bash; it embeds only
+new or changed items and takes seconds). If it reports that Ollama is not
+reachable, say so in one line and carry on: text search still works.

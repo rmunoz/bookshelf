@@ -66,5 +66,6 @@ questions; do not argue it.
 
 In this order: `manage_topics` (create → update/move → merge → delete), then
 `update_book` per book, then clear review flags. After applying, report what
-changed and any warnings, and remind the user that `bookshelf embed` refreshes
-semantic search vectors for edited books (only if they use it).
+changed and any warnings. Then refresh semantic search with `bookshelf embed` (Bash; it embeds only
+new or changed items and takes seconds). If it reports that Ollama is not
+reachable, say so in one line and carry on: text search still works.
