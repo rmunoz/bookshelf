@@ -19,7 +19,11 @@ When the user asks about, or wants to learn, a technical, mathematical, scientif
 
 Work in levels to save context: search (compact hits) → get_book (metadata) → get_toc (only for the few books you will discuss; use max_depth 1 for chapters only). Use list_taxonomy to see areas and topics, and browse to list books by area/topic/level.
 
-Book references accept a full id, the short id (last 8 characters) or an ISBN.`
+Book references accept a full id, the short id (last 8 characters) or an ISBN.
+
+The user's reading log and notes are kept apart from the catalog: reading_log shows what they are reading, want to read or have finished, and get_notes what they wrote about a book or chapter. Use them to connect new questions to what they already read. Only call log_reading or add_note when the user asks you to record something.
+
+When the user owns a PDF of a book and wants to go into a chapter or section (explain it, work through it, check a definition), call locate_in_pdf and read just those pages of the file with your file reading tool; do not read whole books.`
 
 const writeInstructions = `
 
@@ -28,7 +32,8 @@ Write tools are enabled (intake and curation session). Always reuse existing top
 // Options configures the server.
 type Options struct {
 	Version string
-	Write   bool // expose write tools
+	Write   bool   // expose write tools
+	PDFRoot string // resolves relative PDF paths (pdf_root in config.toml)
 }
 
 // New builds the MCP server.
@@ -38,12 +43,12 @@ func New(svc *catalog.Service, o Options) *mcp.Server {
 		instr += writeInstructions
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "bookshelf", Version: o.Version}, &mcp.ServerOptions{Instructions: instr})
-	h := &handlers{svc: svc, lookup: lookup.New()}
+	h := &handlers{svc: svc, lookup: lookup.New(), pdfRoot: o.PDFRoot}
 
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "search",
-		Description: "Full-text search over the user's books: titles, authors, topics, descriptions and every table-of-contents entry. Returns matching books with their best matching chapters/sections. Use English terms and FTS5 syntax: \"exact phrase\", OR, NOT, prefix*. Plain words must all match (falling back to any).",
+		Description: "Search the user's books: titles, authors, topics, descriptions and every table-of-contents entry. Returns matching books with their best matching chapters/sections. Use English terms and FTS5 syntax: \"exact phrase\", OR, NOT, prefix*. Plain words must all match (falling back to any). When the library is embedded (semantic: \"on\" in the result), it also matches by meaning, so a short natural-language description of the topic works too; match tells how each book was found.",
 		Annotations: readOnly,
 	}, h.search)
 	mcp.AddTool(s, &mcp.Tool{
@@ -68,9 +73,33 @@ func New(svc *catalog.Service, o Options) *mcp.Server {
 	}, h.listTaxonomy)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "related_books",
-		Description: "Relations of a book in both directions: prerequisites, follow-ups, companions, alternatives, editions.",
+		Description: "Books related to one book: explicit relations in both directions (prerequisites, follow-ups, companions, alternatives, editions) and the closest books by shared or nearby topics.",
 		Annotations: readOnly,
 	}, h.relatedBooks)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "reading_log",
+		Description: "The user's reading log: each book's latest reading status (want, reading, finished, abandoned, reference) with dates and rating, most recent first.",
+		Annotations: readOnly,
+	}, h.readingLog)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_notes",
+		Description: "The user's notes on one book (with the chapter/section they refer to), or their most recent notes across all books.",
+		Annotations: readOnly,
+	}, h.getNotes)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "locate_in_pdf",
+		Description: "Where a book, or one chapter/section of it, is in the user's PDF copy: the local file path and the PDF page range to read (printed pages are converted with the copy's page_offset when known; otherwise follow the hint). Then read only those pages of the file with your file reading tool.",
+		Annotations: readOnly,
+	}, h.locateInPDF)
+	// Usage writes touch only the reading log and notes, never the catalog.
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "log_reading",
+		Description: "Record where a book stands for the user: want, reading, finished, abandoned or reference, with an optional date (YYYY-MM-DD or YYYY-MM, default today) and rating 1–5. Only when the user asks.",
+	}, h.logReading)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "add_note",
+		Description: "Add a note from the user to a book, optionally attached to a TOC entry (label such as \"3.2\", exact title, or entry id). Only when the user asks.",
+	}, h.addNote)
 
 	if o.Write {
 		mcp.AddTool(s, &mcp.Tool{
@@ -116,8 +145,9 @@ func result(v any) (*mcp.CallToolResult, any, error) {
 }
 
 type handlers struct {
-	svc    *catalog.Service
-	lookup *lookup.Client
+	svc     *catalog.Service
+	lookup  *lookup.Client
+	pdfRoot string
 }
 
 // --- read tools ------------------------------------------------------------
@@ -130,20 +160,25 @@ type searchIn struct {
 	Format         string `json:"format,omitempty" jsonschema:"physical, pdf, epub or other"`
 	Limit          int    `json:"limit,omitempty" jsonschema:"maximum books (default 8)"`
 	EntriesPerBook int    `json:"entries_per_book,omitempty" jsonschema:"maximum TOC entries per book (default 5)"`
+	Mode           string `json:"mode,omitempty" jsonschema:"text (words only), meaning (semantic only) or empty for both"`
 }
 
 func (h *handlers) search(ctx context.Context, _ *mcp.CallToolRequest, in searchIn) (*mcp.CallToolResult, any, error) {
 	if in.Limit == 0 {
 		in.Limit = 8
 	}
-	res, err := h.svc.Search(ctx, catalog.SearchOptions{
-		Query: in.Query, Limit: in.Limit, EntriesPerBook: in.EntriesPerBook,
+	res, err := h.svc.SearchDetailed(ctx, catalog.SearchOptions{
+		Query: in.Query, Limit: in.Limit, EntriesPerBook: in.EntriesPerBook, Mode: in.Mode,
 		Filter: catalog.Filter{Area: in.Area, Topic: in.Topic, Level: catalog.Level(in.Level), Format: catalog.Format(in.Format)},
 	})
 	if err != nil {
 		return nil, nil, err
 	}
-	return result(map[string]any{"results": res, "count": len(res)})
+	out := map[string]any{"results": res.Results, "count": len(res.Results), "semantic": res.Semantic}
+	if res.SemanticError != "" {
+		out["semantic_error"] = res.SemanticError
+	}
+	return result(out)
 }
 
 type bookRef struct {
@@ -157,7 +192,14 @@ func (h *handlers) getBook(ctx context.Context, _ *mcp.CallToolRequest, in bookR
 	}
 	n := catalog.SummaryOf(b).TOCEntries
 	b.TOC = nil
-	return result(map[string]any{"book": b, "toc_entries": n})
+	out := map[string]any{"book": b, "toc_entries": n}
+	if rs, err := h.svc.Readings(ctx, b.ID); err == nil && len(rs) > 0 {
+		out["reading"] = rs[0]
+	}
+	if notes, err := h.svc.Notes(ctx, b.ID); err == nil && len(notes) > 0 {
+		out["notes"] = len(notes)
+	}
+	return result(out)
 }
 
 type tocIn struct {
@@ -192,6 +234,7 @@ type browseIn struct {
 	Format      string `json:"format,omitempty" jsonschema:"physical, pdf, epub or other"`
 	Text        string `json:"text,omitempty" jsonschema:"substring of title, subtitle or author"`
 	NeedsReview bool   `json:"needs_review,omitempty" jsonschema:"only books flagged for review"`
+	Reading     string `json:"reading,omitempty" jsonschema:"latest reading status: want, reading, finished, abandoned, reference, or none"`
 	Limit       int    `json:"limit,omitempty" jsonschema:"page size (default 50)"`
 	Offset      int    `json:"offset,omitempty" jsonschema:"items to skip"`
 }
@@ -199,7 +242,7 @@ type browseIn struct {
 func (h *handlers) browse(ctx context.Context, _ *mcp.CallToolRequest, in browseIn) (*mcp.CallToolResult, any, error) {
 	books, err := h.svc.ListBooks(ctx, catalog.Filter{
 		Area: in.Area, Topic: in.Topic, Level: catalog.Level(in.Level), Format: catalog.Format(in.Format),
-		Text: in.Text, NeedsReview: in.NeedsReview,
+		Text: in.Text, NeedsReview: in.NeedsReview, Reading: catalog.ReadingStatus(in.Reading),
 	})
 	if err != nil {
 		return nil, nil, err
@@ -234,7 +277,126 @@ func (h *handlers) relatedBooks(ctx context.Context, _ *mcp.CallToolRequest, in 
 	if err != nil {
 		return nil, nil, err
 	}
-	return result(map[string]any{"book_id": b.ID, "title": b.Title, "outgoing": b.Relations, "incoming": b.IncomingRelations})
+	near, err := h.svc.RelatedBooks(ctx, b.ID, 8)
+	if err != nil {
+		return nil, nil, err
+	}
+	type nearBook struct {
+		ID           uuid.UUID `json:"id"`
+		Title        string    `json:"title"`
+		Score        float64   `json:"score"`
+		SharedTopics []string  `json:"shared_topics,omitempty"`
+		NearTopics   []string  `json:"near_topics,omitempty"`
+	}
+	byTopic := []nearBook{}
+	for _, r := range near {
+		if len(r.SharedTopics)+len(r.NearTopics) > 0 {
+			byTopic = append(byTopic, nearBook{r.Book.ID, r.Book.Title, float64(int(r.Score*100)) / 100, r.SharedTopics, r.NearTopics})
+		}
+	}
+	return result(map[string]any{
+		"book_id": b.ID, "title": b.Title, "outgoing": b.Relations, "incoming": b.IncomingRelations, "by_topic": byTopic,
+	})
+}
+
+type readingLogIn struct {
+	Status string `json:"status,omitempty" jsonschema:"only this latest status: want, reading, finished, abandoned or reference"`
+}
+
+func (h *handlers) readingLog(ctx context.Context, _ *mcp.CallToolRequest, in readingLogIn) (*mcp.CallToolResult, any, error) {
+	items, err := h.svc.ReadingLog(ctx, catalog.ReadingStatus(in.Status))
+	if err != nil {
+		return nil, nil, err
+	}
+	type entry struct {
+		BookID uuid.UUID       `json:"book_id"`
+		Title  string          `json:"title"`
+		Area   string          `json:"area"`
+		Read   catalog.Reading `json:"reading"`
+	}
+	out := make([]entry, len(items))
+	for i, it := range items {
+		it.Reading.BookID = uuid.UUID{}
+		out[i] = entry{it.Book.ID, it.Book.Title, it.Book.Area, it.Reading}
+	}
+	return result(map[string]any{"log": out, "count": len(out)})
+}
+
+type notesIn struct {
+	Book  string `json:"book,omitempty" jsonschema:"book id, short id or ISBN; empty for the most recent notes"`
+	Limit int    `json:"limit,omitempty" jsonschema:"recent notes: how many (default 20)"`
+}
+
+func (h *handlers) getNotes(ctx context.Context, _ *mcp.CallToolRequest, in notesIn) (*mcp.CallToolResult, any, error) {
+	if in.Book == "" {
+		notes, err := h.svc.RecentNotes(ctx, in.Limit)
+		if err != nil {
+			return nil, nil, err
+		}
+		return result(map[string]any{"notes": notes})
+	}
+	b, err := h.svc.FindBook(ctx, in.Book)
+	if err != nil {
+		return nil, nil, err
+	}
+	notes, err := h.svc.Notes(ctx, b.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return result(map[string]any{"book_id": b.ID, "title": b.Title, "notes": notes})
+}
+
+type locateIn struct {
+	Book  string `json:"book" jsonschema:"book id, short id or ISBN"`
+	Entry string `json:"entry,omitempty" jsonschema:"TOC entry: label such as \"3.2\", exact title, or entry id; empty for the whole book"`
+}
+
+func (h *handlers) locateInPDF(ctx context.Context, _ *mcp.CallToolRequest, in locateIn) (*mcp.CallToolResult, any, error) {
+	loc, err := h.svc.LocateInPDF(ctx, in.Book, in.Entry, h.pdfRoot)
+	if err != nil {
+		return nil, nil, err
+	}
+	return result(loc)
+}
+
+type logReadingIn struct {
+	Book   string `json:"book" jsonschema:"book id, short id or ISBN"`
+	Status string `json:"status" jsonschema:"want, reading, finished, abandoned or reference"`
+	Date   string `json:"date,omitempty" jsonschema:"YYYY-MM-DD or YYYY-MM; default today"`
+	Rating int    `json:"rating,omitempty" jsonschema:"1 to 5"`
+	Again  bool   `json:"again,omitempty" jsonschema:"start a new reading (a re-read)"`
+}
+
+func (h *handlers) logReading(ctx context.Context, _ *mcp.CallToolRequest, in logReadingIn) (*mcp.CallToolResult, any, error) {
+	b, err := h.svc.FindBook(ctx, in.Book)
+	if err != nil {
+		return nil, nil, err
+	}
+	r, err := h.svc.SetReading(ctx, b.ID, catalog.ReadingChange{
+		Status: catalog.ReadingStatus(in.Status), Date: in.Date, Rating: in.Rating, New: in.Again,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return result(map[string]any{"title": b.Title, "reading": r})
+}
+
+type addNoteIn struct {
+	Book  string `json:"book" jsonschema:"book id, short id or ISBN"`
+	Entry string `json:"entry,omitempty" jsonschema:"TOC entry: label (\"3.2\"), exact title or id"`
+	Text  string `json:"text" jsonschema:"the note, in the user's words"`
+}
+
+func (h *handlers) addNote(ctx context.Context, _ *mcp.CallToolRequest, in addNoteIn) (*mcp.CallToolResult, any, error) {
+	b, err := h.svc.FindBook(ctx, in.Book)
+	if err != nil {
+		return nil, nil, err
+	}
+	n, err := h.svc.AddNote(ctx, b.ID, in.Entry, in.Text)
+	if err != nil {
+		return nil, nil, err
+	}
+	return result(map[string]any{"added": n.ID, "title": b.Title, "entry": n.EntryLabel + " " + n.EntryTitle})
 }
 
 // --- write tools -----------------------------------------------------------

@@ -150,8 +150,19 @@ func newListCmd(a *app) *cobra.Command {
 	}
 	filterFlags(cmd, &f, &level, &format)
 	cmd.Flags().BoolVar(&f.NeedsReview, "needs-review", false, "only books flagged for review")
+	cmd.Flags().Var((*readingFlag)(&f.Reading), "reading", "latest reading status ("+statusNames()+", or none)")
 	jsonFlag(a, cmd)
 	return cmd
+}
+
+// readingFlag is a reading-status flag value.
+type readingFlag catalog.ReadingStatus
+
+func (r *readingFlag) String() string { return string(*r) }
+func (r *readingFlag) Type() string   { return "status" }
+func (r *readingFlag) Set(v string) error {
+	*r = readingFlag(v)
+	return nil
 }
 
 func filterFlags(cmd *cobra.Command, f *catalog.Filter, level, format *string) {
@@ -197,11 +208,15 @@ func newSearchCmd(a *app) *cobra.Command {
 	var level, format string
 	cmd := &cobra.Command{
 		Use:   "search <query>",
-		Short: "Full-text search over titles, authors, topics and tables of contents",
+		Short: "Search titles, authors, topics and tables of contents (by words and meaning)",
 		Long: `Search matches book metadata and every entry of every table of contents.
 
 Plain words must all match (falling back to any of them). FTS5 syntax is also
-accepted: "exact phrase", OR, NOT, prefix*, NEAR(a b).`,
+accepted: "exact phrase", OR, NOT, prefix*, NEAR(a b).
+
+Once the library is embedded (bookshelf embed, with Ollama running), search
+also matches by meaning and fuses both rankings: --mode text or --mode
+meaning restricts it to one of them.`,
 		Example: `  bookshelf search hilbert space
   bookshelf search '"spectral theorem" OR "self-adjoint operator"' --area mathematics`,
 		Args: cobra.MinimumNArgs(1),
@@ -212,20 +227,27 @@ accepted: "exact phrase", OR, NOT, prefix*, NEAR(a b).`,
 			}
 			o.Query = strings.Join(args, " ")
 			o.Filter.Level, o.Filter.Format = catalog.Level(level), catalog.Format(format)
-			res, err := svc.Search(cmd.Context(), o)
+			resp, err := svc.SearchDetailed(cmd.Context(), o)
 			if err != nil {
 				return err
 			}
 			if a.asJSON {
-				return printJSON(cmd.OutOrStdout(), res)
+				return printJSON(cmd.OutOrStdout(), resp.Results)
 			}
-			printSearch(cmd.OutOrStdout(), res)
+			printSearch(cmd.OutOrStdout(), resp.Results)
+			if resp.Semantic == "empty" && o.Mode == "meaning" {
+				lipgloss.Fprintln(cmd.ErrOrStderr(), warnStyle.Render("Nothing is embedded yet: run bookshelf embed (needs Ollama) to search by meaning."))
+			}
+			if resp.Semantic == "unavailable" && o.Mode != "text" {
+				lipgloss.Fprintln(cmd.ErrOrStderr(), warnStyle.Render("Semantic search unavailable ("+resp.SemanticError+"): showing full-text results only."))
+			}
 			return nil
 		},
 	}
 	filterFlags(cmd, &o.Filter, &level, &format)
 	cmd.Flags().IntVarP(&o.Limit, "limit", "n", 10, "maximum number of books")
 	cmd.Flags().IntVar(&o.EntriesPerBook, "entries", 5, "maximum TOC entries per book")
+	cmd.Flags().StringVar(&o.Mode, "mode", "", "text or meaning (default: both when the library is embedded)")
 	jsonFlag(a, cmd)
 	return cmd
 }
@@ -247,6 +269,9 @@ func printSearch(w io.Writer, res []catalog.SearchResult) {
 		}
 		if b.Level != "" {
 			meta = append(meta, string(b.Level))
+		}
+		if r.Match == "meaning" {
+			meta = append(meta, "by meaning")
 		}
 		lipgloss.Fprintln(w, titleStyle.Render(b.Title)+"  "+dimStyle.Render(strings.Join(meta, " · ")))
 		if r.BookMatch && r.Snippet != "" && len(r.Entries) == 0 {

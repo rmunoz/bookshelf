@@ -149,3 +149,52 @@ func TestIntakeFlow(t *testing.T) {
 		t.Fatalf("want tool error, got %v %+v", err, res)
 	}
 }
+
+func TestUsageTools(t *testing.T) {
+	cs := connect(t, true)
+	call(t, cs, "manage_topics", map[string]any{"action": "create", "name": "Linear Algebra", "area": "mathematics"}, nil)
+	call(t, cs, "add_book", map[string]any{"document": map[string]any{
+		"title": "Linear Algebra Done Right", "authors": []any{map[string]any{"name": "Sheldon Axler"}},
+		"isbn13": "9783031410253", "area": "mathematics", "topics": []any{"linear-algebra"},
+		"copies": []any{map[string]any{"format": "physical"}},
+		"toc":    []any{map[string]any{"label": "6", "title": "Inner Product Spaces"}},
+	}}, nil)
+
+	call(t, cs, "log_reading", map[string]any{"book": "9783031410253", "status": "reading", "date": "2026-12-01"}, nil)
+	call(t, cs, "add_note", map[string]any{"book": "9783031410253", "entry": "6", "text": "Gram–Schmidt finally clicked."}, nil)
+
+	var log struct {
+		Log []struct {
+			Title string          `json:"title"`
+			Read  catalog.Reading `json:"reading"`
+		} `json:"log"`
+	}
+	call(t, cs, "reading_log", map[string]any{"status": "reading"}, &log)
+	if len(log.Log) != 1 || log.Log[0].Read.StartedOn != "2026-12-01" {
+		t.Fatalf("reading_log: %+v", log)
+	}
+	var notes struct {
+		Notes []catalog.Note `json:"notes"`
+	}
+	call(t, cs, "get_notes", map[string]any{"book": "9783031410253"}, &notes)
+	if len(notes.Notes) != 1 || notes.Notes[0].EntryLabel != "6" {
+		t.Fatalf("get_notes: %+v", notes)
+	}
+	var got struct {
+		Reading catalog.Reading `json:"reading"`
+		Notes   int             `json:"notes"`
+	}
+	call(t, cs, "get_book", map[string]any{"book": "9783031410253"}, &got)
+	if got.Reading.Status != catalog.ReadingNow || got.Notes != 1 {
+		t.Fatalf("get_book usage: %+v", got)
+	}
+}
+
+func TestUsageToolsInReadOnlyMode(t *testing.T) {
+	names := toolNames(t, connect(t, false))
+	for _, n := range []string{"reading_log", "get_notes", "log_reading", "add_note", "related_books"} {
+		if !slices.Contains(names, n) {
+			t.Errorf("missing %s in %v", n, names)
+		}
+	}
+}

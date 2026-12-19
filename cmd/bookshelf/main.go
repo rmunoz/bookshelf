@@ -4,12 +4,17 @@ package main
 import (
 	"context"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/rmunoz/bookshelf/internal/cli"
 )
 
 func main() {
-	if err := cli.Execute(context.Background()); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := cli.Execute(ctx)
+	stop()
+	if err != nil {
 		os.Exit(1)
 	}
 }

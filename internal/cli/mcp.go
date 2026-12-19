@@ -3,6 +3,7 @@ package cli
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/rmunoz/bookshelf/internal/config"
 	"github.com/rmunoz/bookshelf/internal/mcpserver"
 )
 
@@ -26,7 +27,11 @@ sessions.`,
 			if err != nil {
 				return err
 			}
-			return mcpserver.Run(cmd.Context(), svc, mcpserver.Options{Version: Version, Write: write})
+			cfg, err := config.Load()
+			if err != nil {
+				return err
+			}
+			return mcpserver.Run(cmd.Context(), svc, mcpserver.Options{Version: Version, Write: write, PDFRoot: cfg.PDFRoot})
 		},
 	}
 	cmd.Flags().BoolVar(&write, "write", false, "expose write tools")

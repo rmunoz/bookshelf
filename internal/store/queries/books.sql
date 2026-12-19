@@ -87,8 +87,8 @@ ORDER BY bt.book_id, bt.is_primary DESC, t.name;
 DELETE FROM copies WHERE book_id = ?;
 
 -- name: AddCopy :exec
-INSERT INTO copies (id, book_id, format, file_path, url, acquired_on, notes, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO copies (id, book_id, format, file_path, url, acquired_on, notes, page_offset, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListCopies :many
 SELECT * FROM copies WHERE book_id = ? ORDER BY created_at;
@@ -131,3 +131,6 @@ SELECT r.from_book_id AS book_id, r.kind, r.note, b.title
 FROM book_relations r JOIN books b ON b.id = r.from_book_id
 WHERE r.to_book_id = ?
 ORDER BY r.kind, b.title;
+
+-- name: ListAllRelations :many
+SELECT from_book_id, to_book_id, kind, note FROM book_relations ORDER BY from_book_id, kind;

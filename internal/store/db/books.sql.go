@@ -50,8 +50,8 @@ func (q *Queries) AddBookTopic(ctx context.Context, arg AddBookTopicParams) erro
 }
 
 const addCopy = `-- name: AddCopy :exec
-INSERT INTO copies (id, book_id, format, file_path, url, acquired_on, notes, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO copies (id, book_id, format, file_path, url, acquired_on, notes, page_offset, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type AddCopyParams struct {
@@ -62,6 +62,7 @@ type AddCopyParams struct {
 	Url        sql.NullString
 	AcquiredOn sql.NullString
 	Notes      sql.NullString
+	PageOffset sql.NullInt64
 	CreatedAt  time.Time
 }
 
@@ -74,6 +75,7 @@ func (q *Queries) AddCopy(ctx context.Context, arg AddCopyParams) error {
 		arg.Url,
 		arg.AcquiredOn,
 		arg.Notes,
+		arg.PageOffset,
 		arg.CreatedAt,
 	)
 	return err
@@ -570,7 +572,7 @@ func (q *Queries) ListAllBookTopics(ctx context.Context) ([]ListAllBookTopicsRow
 }
 
 const listAllCopies = `-- name: ListAllCopies :many
-SELECT id, book_id, format, file_path, url, acquired_on, notes, created_at FROM copies ORDER BY book_id, created_at
+SELECT id, book_id, format, file_path, url, acquired_on, notes, created_at, page_offset FROM copies ORDER BY book_id, created_at
 `
 
 func (q *Queries) ListAllCopies(ctx context.Context) ([]Copy, error) {
@@ -591,6 +593,46 @@ func (q *Queries) ListAllCopies(ctx context.Context) ([]Copy, error) {
 			&i.AcquiredOn,
 			&i.Notes,
 			&i.CreatedAt,
+			&i.PageOffset,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAllRelations = `-- name: ListAllRelations :many
+SELECT from_book_id, to_book_id, kind, note FROM book_relations ORDER BY from_book_id, kind
+`
+
+type ListAllRelationsRow struct {
+	FromBookID dbtype.UUID
+	ToBookID   dbtype.UUID
+	Kind       string
+	Note       sql.NullString
+}
+
+func (q *Queries) ListAllRelations(ctx context.Context) ([]ListAllRelationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAllRelations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAllRelationsRow{}
+	for rows.Next() {
+		var i ListAllRelationsRow
+		if err := rows.Scan(
+			&i.FromBookID,
+			&i.ToBookID,
+			&i.Kind,
+			&i.Note,
 		); err != nil {
 			return nil, err
 		}
@@ -743,7 +785,7 @@ func (q *Queries) ListBooks(ctx context.Context) ([]Book, error) {
 }
 
 const listCopies = `-- name: ListCopies :many
-SELECT id, book_id, format, file_path, url, acquired_on, notes, created_at FROM copies WHERE book_id = ? ORDER BY created_at
+SELECT id, book_id, format, file_path, url, acquired_on, notes, created_at, page_offset FROM copies WHERE book_id = ? ORDER BY created_at
 `
 
 func (q *Queries) ListCopies(ctx context.Context, bookID dbtype.UUID) ([]Copy, error) {
@@ -764,6 +806,7 @@ func (q *Queries) ListCopies(ctx context.Context, bookID dbtype.UUID) ([]Copy, e
 			&i.AcquiredOn,
 			&i.Notes,
 			&i.CreatedAt,
+			&i.PageOffset,
 		); err != nil {
 			return nil, err
 		}

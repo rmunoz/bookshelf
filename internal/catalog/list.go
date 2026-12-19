@@ -18,6 +18,9 @@ type Filter struct {
 	Format      Format `json:"format,omitempty"`
 	NeedsReview bool   `json:"needs_review,omitempty"`
 	Text        string `json:"text,omitempty"` // case-insensitive substring of title, subtitle or author
+	// Reading filters by the status of the latest reading; "none" means
+	// books never logged.
+	Reading ReadingStatus `json:"reading,omitempty"`
 }
 
 // ListBooks returns book summaries matching f, sorted by title.
@@ -41,7 +44,9 @@ func (s *Service) ListBooks(ctx context.Context, f Filter) ([]BookSummary, error
 			f.Format != "" && !slices.Contains(b.Formats, f.Format),
 			f.NeedsReview && !b.NeedsReview,
 			topics != nil && !slices.ContainsFunc(b.Topics, func(t string) bool { return slices.Contains(topics, t) }),
-			text != "" && !matchesText(b, text):
+			text != "" && !matchesText(b, text),
+			f.Reading == "none" && b.Reading != "",
+			f.Reading != "" && f.Reading != "none" && b.Reading != f.Reading:
 			continue
 		}
 		out = append(out, b)
@@ -83,6 +88,14 @@ func (s *Service) summaries(ctx context.Context) ([]BookSummary, error) {
 	if err != nil {
 		return nil, err
 	}
+	readings, err := s.st.ListLatestReadings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	noteCounts, err := s.st.CountNotesPerBook(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	areaSlug := map[dbtype.UUID]string{}
 	for _, a := range areas {
@@ -93,7 +106,7 @@ func (s *Service) summaries(ctx context.Context) ([]BookSummary, error) {
 	for i, b := range books {
 		out[i] = BookSummary{
 			ID: b.ID.UUID, Title: b.Title, Subtitle: b.Subtitle.String, Edition: b.Edition.String,
-			PublishedYear: int(b.PublishedYear.Int64), Area: areaSlug[b.AreaID], Level: Level(b.Level.String),
+			PublishedYear: int(b.PublishedYear.Int64), ISBN13: b.Isbn13.String, Area: areaSlug[b.AreaID], Level: Level(b.Level.String),
 			NeedsReview: b.NeedsReview, Authors: []string{}, Topics: []string{}, Formats: []Format{},
 		}
 		byID[b.ID] = &out[i]
@@ -118,6 +131,16 @@ func (s *Service) summaries(ctx context.Context) ([]BookSummary, error) {
 			b.TOCEntries = int(c.Entries)
 		}
 	}
+	for _, r := range readings {
+		if b := byID[r.BookID]; b != nil {
+			b.Reading = ReadingStatus(r.Status)
+		}
+	}
+	for _, c := range noteCounts {
+		if b := byID[c.BookID]; b != nil {
+			b.Notes = int(c.Notes)
+		}
+	}
 	slices.SortStableFunc(out, func(a, b BookSummary) int {
 		return cmp.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title))
 	})
@@ -136,7 +159,7 @@ func (s *Service) Summary(ctx context.Context, id uuid.UUID) (BookSummary, error
 // SummaryOf returns the compact form of a full document.
 func SummaryOf(b Book) BookSummary {
 	sum := BookSummary{
-		ID: b.ID, Title: b.Title, Subtitle: b.Subtitle, Edition: b.Edition, PublishedYear: b.PublishedYear,
+		ID: b.ID, Title: b.Title, Subtitle: b.Subtitle, Edition: b.Edition, PublishedYear: b.PublishedYear, ISBN13: b.ISBN13,
 		Area: b.Area, Topics: b.Topics, Level: b.Level, NeedsReview: b.NeedsReview,
 		Authors: []string{}, Formats: []Format{},
 	}

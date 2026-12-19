@@ -105,6 +105,9 @@ type Copy struct {
 	URL        string `json:"url,omitempty"`
 	AcquiredOn string `json:"acquired_on,omitempty"` // YYYY-MM-DD or YYYY-MM
 	Notes      string `json:"notes,omitempty"`
+	// PageOffset maps printed pages to PDF pages (PDF page = printed page +
+	// offset) for digital copies; nil when unknown.
+	PageOffset *int `json:"page_offset,omitempty"`
 }
 
 // TOCEntry is a node of the table of contents.
@@ -134,12 +137,16 @@ type BookSummary struct {
 	Edition       string    `json:"edition,omitempty"`
 	Authors       []string  `json:"authors"`
 	PublishedYear int       `json:"published_year,omitzero"`
+	ISBN13        string    `json:"isbn13,omitempty"`
 	Area          string    `json:"area"`
 	Topics        []string  `json:"topics"`
 	Level         Level     `json:"level,omitempty"`
 	Formats       []Format  `json:"formats"`
 	TOCEntries    int       `json:"toc_entries"`
 	NeedsReview   bool      `json:"needs_review,omitzero"`
+	// Usage, from the user's reading log (not part of the catalog).
+	Reading ReadingStatus `json:"reading,omitempty"` // status of the latest reading
+	Notes   int           `json:"notes,omitzero"`
 }
 
 // Area is a top-level field of knowledge. The set is small and closed.

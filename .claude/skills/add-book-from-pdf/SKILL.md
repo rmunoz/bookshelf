@@ -22,7 +22,10 @@ most 20 pages per call):
   Scanned PDFs work too: read the page images carefully.
 
 Note the offset between printed page numbers and PDF page numbers: TOC
-`page_start` must be the **printed** page number, as in the book.
+`page_start` must be the **printed** page number, as in the book. Record the
+offset on the PDF copy as `page_offset` (PDF page = printed page + offset,
+e.g. printed page 1 on PDF page 15 → 14), so `locate_in_pdf` can later send
+Claude straight to the pages of any chapter.
 
 ## 2. Build the TOC
 
@@ -49,7 +52,8 @@ Note the offset between printed page numbers and PDF page numbers: TOC
   `list_taxonomy`, level, own-words description, copies, review notes).
 
 The PDF itself is a digital copy: add `{"format": "pdf", "file_path": "<absolute
-path>"}` to `copies` unless the user says it is not theirs to keep.
+path>", "page_offset": <n>}` to `copies` unless the user says it is not theirs
+to keep.
 
 ## 4. Confirm, then write
 

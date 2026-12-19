@@ -27,5 +27,11 @@ Personal book catalog: Go CLI/TUI + MCP server over SQLite. Design: `DESIGN.md`.
 
 Adding books happens in sessions in this repo, through the `bookshelf` MCP
 server in write mode (`.mcp.json`) and the skills in `.claude/skills/`
-(`add-book-from-url`, `add-book-from-pdf`). Always confirm with the user before
-writing to the catalog.
+(`add-book-from-url`, `add-book-from-pdf`, `add-book-from-photo`); curation
+with `retag-library`, study plans with `learning-path`. Always confirm with the
+user before writing to the catalog.
+
+## Web UI
+
+`web/static` is embedded in the binary: after editing it, `go install
+./cmd/bookshelf` and restart `bookshelf serve` (use a scratch database).

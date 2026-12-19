@@ -264,23 +264,47 @@ CREATE VIRTUAL TABLE search_fts USING fts5(
 );
 ```
 
-### Reserved for later phases (not in v1)
+### Later migrations
+
+Schema changes are goose migrations in `internal/store/migrations/`, applied
+on open.
 
 ```sql
--- Phase 3: semantic search
-CREATE TABLE toc_embeddings (
-    toc_entry_id TEXT PRIMARY KEY REFERENCES toc_entries(id) ON DELETE CASCADE,
-    model        TEXT NOT NULL,               -- 'nomic-embed-text'
-    dims         INTEGER NOT NULL,
-    content_hash TEXT NOT NULL,               -- re-embed only when the source text changes
-    vector       BLOB NOT NULL                -- little-endian float32[dims]
+-- 00004 usage, kept apart from the catalog
+CREATE TABLE readings (
+    id          TEXT PRIMARY KEY,             -- UUIDv7: newest pass = highest id
+    book_id     TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    status      TEXT NOT NULL CHECK (status IN ('want', 'reading', 'finished', 'abandoned', 'reference')),
+    started_on  TEXT, finished_on TEXT,       -- YYYY-MM-DD or YYYY-MM
+    rating      INTEGER CHECK (rating BETWEEN 1 AND 5),
+    created_at  DATETIME NOT NULL, updated_at DATETIME NOT NULL
+);
+CREATE TABLE notes (
+    id           TEXT PRIMARY KEY,
+    book_id      TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    toc_entry_id TEXT,                        -- no FK: saving a book rewrites TOC rows, keeping ids
+    body         TEXT NOT NULL,
+    created_at   DATETIME NOT NULL, updated_at DATETIME NOT NULL
 );
 
--- Phase 4: usage, kept apart from the catalog
-CREATE TABLE readings (id, book_id, status /* want|reading|finished|abandoned|reference */,
-                       started_on, finished_on, rating, created_at, updated_at);
-CREATE TABLE notes    (id, book_id, toc_entry_id NULL, body, created_at, updated_at);
+-- 00005 semantic search
+CREATE TABLE embeddings (
+    item_id      TEXT PRIMARY KEY,            -- book id (whole-book vector) or TOC entry id
+    book_id      TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    toc_entry_id TEXT,                        -- NULL for the book vector
+    model        TEXT NOT NULL,               -- 'nomic-embed-text'
+    dims         INTEGER NOT NULL,
+    content_hash TEXT NOT NULL,               -- re-embed only when the text or model changes
+    vector       BLOB NOT NULL,               -- little-endian float32[dims], L2-normalized
+    updated_at   DATETIME NOT NULL
+);
+
+-- 00006 PDF pages: PDF page = printed page + page_offset (NULL = unknown)
+ALTER TABLE copies ADD COLUMN page_offset INTEGER;
 ```
+
+A reading pass is updated while it is open; logging a status after a
+finished or abandoned pass starts a new one (a re-read).
 
 ---
 
@@ -358,17 +382,21 @@ tokens, not the whole catalog (~500 books × 2–5k tokens of TOC each):
   "functional analysis"`. The MCP tool description says so explicitly.
 - Filters: area, topic (including descendants), level, format.
 
-### Phase 3: semantic search (hybrid)
+### Semantic search (hybrid)
 
-- Embeddings with **Ollama, locally** (`nomic-embed-text` to start; model name
-  is configurable and stored per vector so it can be changed later).
+- Embeddings with **Ollama, locally** (`nomic-embed-text` by default; set
+  `embed_model` in `config.toml` or `BOOKSHELF_EMBED_MODEL`, `"off"` to
+  disable). The model is stored per vector, so it can be changed later.
 - Granularity: chapter-level TOC entries (depth ≤ 1), embedded as
   `"<book title> — <chapter title>: <section titles…>"`; plus one vector per
   book from its description and topics.
 - ~15k vectors: brute-force cosine similarity in Go, no vector extension needed.
-- Hybrid ranking: Reciprocal Rank Fusion of FTS and vector results.
-- `bookshelf embed` computes missing/stale vectors (by `content_hash`); search
-  degrades gracefully to FTS-only if Ollama is not running.
+- Hybrid ranking: Reciprocal Rank Fusion (k = 60) of FTS and vector results;
+  each result says whether it was found by `text`, `meaning` or `both`.
+  `mode: text | meaning` restricts search to one side.
+- `bookshelf embed` computes missing/stale vectors (by `content_hash`) and
+  drops vectors of deleted items; search degrades gracefully to FTS-only if
+  Ollama is not running, and says so (`semantic: unavailable`).
 
 ---
 
@@ -463,17 +491,26 @@ Book references accept a full ID, the short ID (last 8 characters) or an ISBN.
 
 | Tool | Mode | Input | Output |
 |---|---|---|---|
-| `search` | read | `query`, optional `area`, `topic`, `level`, `format`, `limit`, `entries_per_book` | Hits grouped by book with matching TOC entries and their path |
+| `search` | read | `query`, optional `area`, `topic`, `level`, `format`, `limit`, `entries_per_book`, `mode` | Hits grouped by book with matching TOC entries and their path; `semantic` status |
 | `get_book` | read | `book` | Book document without TOC, plus TOC entry count |
 | `get_toc` | read | `book`, optional `entry_id`, `max_depth` | TOC (sub)tree |
-| `browse` | read | `area`, `topic`, `level`, `format`, `text`, `needs_review`, `limit`, `offset` | Compact book list, paginated |
+| `browse` | read | `area`, `topic`, `level`, `format`, `text`, `needs_review`, `reading`, `limit`, `offset` | Compact book list, paginated |
 | `list_taxonomy` | read | optional `area` | Areas and topic tree with book counts |
-| `related_books` | read | `book` | Relations in both directions |
+| `related_books` | read | `book` | Relations in both directions, plus closest books by topic |
+| `locate_in_pdf` | read | `book`, optional `entry` | PDF path and page range of a chapter/section, to read with Claude's own file tools |
+| `reading_log` | read | optional `status` | Latest reading status per book |
+| `get_notes` | read | optional `book`, `limit` | Notes on a book, or the most recent ones |
+| `log_reading` | usage | `book`, `status`, `date`, `rating`, `new` | Reading pass |
+| `add_note` | usage | `book`, `body`, optional `entry` | Note |
 | `lookup_isbn` | write mode | `isbn` | Draft document from Open Library / Google Books |
 | `add_book` | write | `document` | Created id, validation warnings |
 | `update_book` | write | `book`, `changes` (top-level fields to replace) | Result and updated summary |
 | `manage_topics` | write | `action`: create / update / merge / delete | — |
 | `relate_books` | write | `from`, `kind`, `to`, `note`, `remove` | — |
+
+Usage tools (`log_reading`, `add_note`) are available without `--write`: they
+touch only the reading log and notes, never the catalog, and the instructions
+say to call them only when the user asks.
 
 Results are compact JSON as text only (no duplicated structured content), to
 keep their cost in context low.
@@ -500,23 +537,40 @@ Copying a skill (e.g. `learning-path`) to `~/.claude/skills/` makes it global.
 |---|---|
 | `add-book-from-url` | Given a publisher page (Springer, O'Reilly, Manning, CUP…), extract metadata and TOC, propose area/topics/level/relations against the existing taxonomy, flag uncertainties, show a summary, and add the book after confirmation. |
 | `add-book-from-pdf` | Extract the TOC (and metadata from front matter) from a PDF or a few pages of it; same flow. |
-| `add-book-from-photo` | (later) Covers or a shelf of spines → ISBNs → batch intake. |
+| `add-book-from-photo` | Covers, copyright pages or a shelf of spines → ISBNs → batch intake as physical copies. |
 | `retag-library` | Review the taxonomy: singleton topics, near-duplicates, overly broad topics, untagged or `needs_review` books. Propose merges/splits/moves; apply after approval. |
 | `learning-path` | For a goal, search the catalog, read the relevant TOCs, and produce an ordered chapter-level path using owned books, with prerequisites and explicit gaps (books worth acquiring). |
 
 ---
 
-## 11. Future: web UI (read-only)
+## 11. Web UI (read-only)
 
 The goal is visualization, not data entry (entry happens with Claude).
+`bookshelf serve [--addr 127.0.0.1:7878] [--open] [--no-covers]`.
 
-- `bookshelf serve` exposes a read-only JSON API (`internal/httpapi`) over the
-  same `catalog` service, plus a small web UI.
-- Views: library grid by area/topic; book page with cover, metadata, TOC and
-  **related books** (Manning-style); topic tree; relation graph between books
-  (prerequisites/follow-ups as a directed graph, so learning paths are visible).
-- `book_relations` and the topic tree are what make these views possible,
-  which is why they are in the v1 schema.
+- **API** (`internal/httpapi`, stdlib `ServeMux`, GET only): `config`,
+  `stats`, `taxonomy`, `books` (filters), `books/{ref}`, `books/{ref}/related`,
+  `books/{ref}/usage`, `reading`, `notes`, `search`, `graph`. File paths of
+  copies are never returned.
+- **UI** (`web/static`, embedded, vanilla ES modules, no build step):
+  - Library: covers grid with filters by area, topic, level, format and
+    reading status.
+  - Book page: metadata, reading status, notes (also marked in the TOC),
+    collapsible TOC, related books with the reasons (relation, shared or
+    nearby topics), and a **connections graph** of the book.
+  - Graph: the whole library either as **books ↔ topics** (books joined
+    through their tags, topics nested under their parents) or **books ↔
+    books** (edges by topic similarity, with a closeness slider, plus
+    explicit relations as coloured arrows). Force-directed SVG, grouped by
+    area, with pan/zoom, drag, hover highlight and find.
+  - Reading: reading now, up next, finished, and recent notes.
+  - Search with highlighted TOC hits, by words and meaning.
+- **Topic similarity** (`catalog/graph.go`): the same topic scores 1, an
+  ancestor/descendant 0.6, siblings 0.35 and the same root topic 0.15;
+  a book pair's similarity is the symmetric average of each topic's best
+  match in the other book; explicit relations add 1.
+- Covers come from Open Library by ISBN, loaded by the browser (`--no-covers`
+  draws them instead).
 
 ---
 
@@ -535,15 +589,15 @@ Tracked as GitHub milestones and issues in `rmunoz/bookshelf`.
 - [x] Skills: `add-book-from-url`, `add-book-from-pdf`
 - [x] TUI library browser
 
-**Phase 3 — Curation and semantics**
-- [ ] `retag-library` and `learning-path` skills
-- [ ] Ollama embeddings, hybrid search
-- [ ] `add-book-from-photo` skill
+**Phase 3 — Curation and semantics** ✓
+- [x] `retag-library` and `learning-path` skills
+- [x] Ollama embeddings, hybrid search (`bookshelf embed`)
+- [x] `add-book-from-photo` skill
 
-**Phase 4 — Usage and beyond**
-- [ ] Readings and notes
-- [ ] Tool to read pages from my PDFs
-- [ ] Read-only HTTP API and web UI
+**Phase 4 — Usage and beyond** ✓
+- [x] Readings and notes (`read`, `reading`, `notes`; MCP usage tools)
+- [x] Locate chapters in my PDFs (`locate_in_pdf`, `bookshelf pdf`)
+- [x] Read-only HTTP API and web UI with topic and relation graphs
 
 ---
 
@@ -551,7 +605,7 @@ Tracked as GitHub milestones and issues in `rmunoz/bookshelf`.
 
 - Seeded areas: Mathematics, Computer Science, Physics, Philosophy, Fiction,
   General Non-fiction. Revisit after the first intake sessions.
-- Where PDFs live on disk, so `file_path` can be stored relative to a
-  configurable library root.
+- PDFs: `pdf_root` in `config.toml` resolves relative `file_path`s; whether
+  to store paths relative to it by default once the PDF folder is settled.
 - Whether `export` should be one JSON file or one file per book (better git
   diffs).
