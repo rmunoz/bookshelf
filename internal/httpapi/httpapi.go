@@ -226,14 +226,15 @@ func (h *handler) search(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, http.StatusBadRequest, errors.New("missing q"))
 		return
 	}
-	res, err := h.svc.Search(r.Context(), catalog.SearchOptions{
+	res, err := h.svc.SearchDetailed(r.Context(), catalog.SearchOptions{
 		Query: query, Filter: filterFrom(r), Limit: intParam(r, "limit", 30), EntriesPerBook: intParam(r, "entries", 5),
+		Mode: r.URL.Query().Get("mode"),
 	})
 	if err != nil {
 		h.fail(w, r, http.StatusBadRequest, err)
 		return
 	}
-	h.reply(w, map[string]any{"count": len(res), "results": res})
+	h.reply(w, map[string]any{"count": len(res.Results), "results": res.Results, "semantic": res.Semantic})
 }
 
 func (h *handler) graph(w http.ResponseWriter, r *http.Request) {

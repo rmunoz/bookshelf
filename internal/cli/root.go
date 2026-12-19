@@ -12,6 +12,7 @@ import (
 
 	"github.com/rmunoz/bookshelf/internal/catalog"
 	"github.com/rmunoz/bookshelf/internal/config"
+	"github.com/rmunoz/bookshelf/internal/embed"
 	"github.com/rmunoz/bookshelf/internal/store"
 	"github.com/rmunoz/bookshelf/internal/tui"
 )
@@ -43,6 +44,14 @@ func (a *app) catalog(ctx context.Context) (*catalog.Service, error) {
 		return nil, err
 	}
 	a.st, a.svc = st, catalog.New(st)
+	model, err := config.EmbedModel()
+	if err != nil {
+		return nil, err
+	}
+	if model != "off" {
+		// Costs nothing until the library is embedded (bookshelf embed).
+		a.svc.SetEmbedder(embed.NewOllama(model))
+	}
 	return a.svc, nil
 }
 
@@ -93,7 +102,7 @@ topics and tables of contents. Run it without arguments to browse the library.`,
 	add("books", newAddCmd(a), newListCmd(a), newShowCmd(a), newSearchCmd(a), newEditCmd(a), newRmCmd(a), newRelateCmd(a), newLookupCmd(a))
 	add("usage", newReadCmd(a), newReadingCmd(a), newNotesCmd(a))
 	add("taxonomy", newAreasCmd(a), newTopicsCmd(a))
-	add("data", newStatsCmd(a), newExportCmd(a), newImportCmd(a), newBackupCmd(a), newReindexCmd(a))
+	add("data", newStatsCmd(a), newExportCmd(a), newImportCmd(a), newBackupCmd(a), newReindexCmd(a), newEmbedCmd(a))
 	add("integrations", newMCPCmd(a), newServeCmd(a))
 	return root
 }

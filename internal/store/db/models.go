@@ -82,6 +82,17 @@ type Copy struct {
 	CreatedAt  time.Time
 }
 
+type Embedding struct {
+	ItemID      dbtype.UUID
+	BookID      dbtype.UUID
+	TocEntryID  dbtype.NullUUID
+	Model       string
+	Dims        int64
+	ContentHash string
+	Vector      []byte
+	UpdatedAt   time.Time
+}
+
 type Note struct {
 	ID         dbtype.UUID
 	BookID     dbtype.UUID
