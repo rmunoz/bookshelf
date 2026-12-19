@@ -196,9 +196,80 @@ type Note struct {
 	EntryID    uuid.UUID `json:"entry_id,omitzero"`
 	EntryLabel string    `json:"entry_label,omitempty"`
 	EntryTitle string    `json:"entry_title,omitempty"`
-	Body       string    `json:"body"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	// Body is the user's own words in their original language (Lang), only
+	// cleaned up for punctuation. BodyEN is an English rendering made when
+	// the note was saved, empty for English notes; it only serves search.
+	Body      string    `json:"body"`
+	Lang      string    `json:"lang"`
+	BodyEN    string    `json:"body_en,omitempty"`
+	Source    string    `json:"source"`        // typed, voice or other
+	Page      int       `json:"page,omitzero"` // printed page the note refers to
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// NoteInput is what the user wrote and how it should be filed.
+type NoteInput struct {
+	Entry  string // TOC entry: id, label ("3.2") or exact title; empty for the whole book
+	Body   string // the note in its original language
+	Lang   string // language of Body (ISO 639-1, e.g. "es"); default "en"
+	BodyEN string // English rendering when Lang is not "en"
+	Source string // typed (default), voice or other
+	Page   int    // printed page, optional
+}
+
+var noteSources = []string{"typed", "voice", "other"}
+
+// normalize validates and cleans an input; the zero values get defaults.
+func (in *NoteInput) normalize() error {
+	in.Body = strings.TrimSpace(in.Body)
+	if in.Body == "" {
+		return errors.New("empty note")
+	}
+	in.Lang = strings.ToLower(strings.TrimSpace(in.Lang))
+	if in.Lang == "" {
+		in.Lang = "en"
+	}
+	if l := len(in.Lang); l < 2 || l > 3 || strings.Trim(in.Lang, "abcdefghijklmnopqrstuvwxyz") != "" {
+		return fmt.Errorf("invalid note language %q (use an ISO 639-1 code such as en or es)", in.Lang)
+	}
+	in.BodyEN = strings.TrimSpace(in.BodyEN)
+	if in.Lang == "en" {
+		in.BodyEN = "" // the body is already English
+	}
+	in.Source = strings.ToLower(strings.TrimSpace(in.Source))
+	if in.Source == "" {
+		in.Source = "typed"
+	}
+	if !slices.Contains(noteSources, in.Source) {
+		return fmt.Errorf("invalid note source %q (typed, voice or other)", in.Source)
+	}
+	if in.Page < 0 {
+		return errors.New("invalid page")
+	}
+	return nil
+}
+
+// searchText is the text a note is embedded and shown in search from: the
+// English rendering when there is one, else the body.
+func (n Note) searchText() string {
+	if n.BodyEN != "" {
+		return n.BodyEN
+	}
+	return n.Body
+}
+
+func noteFromRow(r db.Note, b Book, entries map[uuid.UUID]TOCEntry) Note {
+	n := Note{
+		ID: r.ID.UUID, BookID: b.ID, BookTitle: b.Title, Body: r.Body, Lang: r.Lang, BodyEN: r.BodyEn.String,
+		Source: r.Source, Page: int(r.Page.Int64), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+	}
+	if r.TocEntryID.Valid {
+		if e, ok := entries[r.TocEntryID.UUID.UUID]; ok {
+			n.EntryID, n.EntryLabel, n.EntryTitle = e.ID, e.Label, e.Title
+		}
+	}
+	return n
 }
 
 // resolveEntry finds a TOC entry of a book by id, label ("3.2") or exact
@@ -237,23 +308,25 @@ func entryIndex(toc []TOCEntry) map[uuid.UUID]TOCEntry {
 	return m
 }
 
-// AddNote adds a note to a book, attached to a TOC entry when entry is not
-// empty (an entry id, label such as "3.2", or exact title).
-func (s *Service) AddNote(ctx context.Context, bookID uuid.UUID, entry, body string) (Note, error) {
-	body = strings.TrimSpace(body)
-	if body == "" {
-		return Note{}, errors.New("empty note")
+// AddNote adds a note to a book, attached to a TOC entry when in.Entry is
+// not empty (an entry id, label such as "3.2", or exact title).
+func (s *Service) AddNote(ctx context.Context, bookID uuid.UUID, in NoteInput) (Note, error) {
+	if err := in.normalize(); err != nil {
+		return Note{}, err
 	}
 	b, err := s.GetBook(ctx, bookID)
 	if err != nil {
 		return Note{}, err
 	}
-	n := Note{ID: uuid.NewV7(), BookID: b.ID, BookTitle: b.Title, Body: body}
+	n := Note{
+		ID: uuid.NewV7(), BookID: b.ID, BookTitle: b.Title, Body: in.Body, Lang: in.Lang, BodyEN: in.BodyEN,
+		Source: in.Source, Page: in.Page,
+	}
 	var entryID dbtype.NullUUID
-	if strings.TrimSpace(entry) != "" {
-		e, ok := resolveEntry(b.TOC, entry)
+	if strings.TrimSpace(in.Entry) != "" {
+		e, ok := resolveEntry(b.TOC, in.Entry)
 		if !ok {
-			return Note{}, fmt.Errorf("no TOC entry %q in %q: %w", entry, b.Title, ErrNotFound)
+			return Note{}, fmt.Errorf("no TOC entry %q in %q: %w", in.Entry, b.Title, ErrNotFound)
 		}
 		entryID = dbtype.Some(dbID(e.ID))
 		n.EntryID, n.EntryLabel, n.EntryTitle = e.ID, e.Label, e.Title
@@ -261,7 +334,8 @@ func (s *Service) AddNote(ctx context.Context, bookID uuid.UUID, entry, body str
 	now := s.now()
 	n.CreatedAt, n.UpdatedAt = now, now
 	err = s.st.AddNote(ctx, db.AddNoteParams{
-		ID: dbID(n.ID), BookID: dbID(b.ID), TocEntryID: entryID, Body: body, CreatedAt: now, UpdatedAt: now,
+		ID: dbID(n.ID), BookID: dbID(b.ID), TocEntryID: entryID, Body: n.Body, Lang: n.Lang,
+		BodyEn: ns(n.BodyEN), Source: n.Source, Page: ni(n.Page), CreatedAt: now, UpdatedAt: now,
 	})
 	return n, err
 }
@@ -279,12 +353,7 @@ func (s *Service) Notes(ctx context.Context, bookID uuid.UUID) ([]Note, error) {
 	entries := entryIndex(b.TOC)
 	out := make([]Note, len(rows))
 	for i, r := range rows {
-		out[i] = Note{ID: r.ID.UUID, BookID: b.ID, BookTitle: b.Title, Body: r.Body, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
-		if r.TocEntryID.Valid {
-			if e, ok := entries[r.TocEntryID.UUID.UUID]; ok {
-				out[i].EntryID, out[i].EntryLabel, out[i].EntryTitle = e.ID, e.Label, e.Title
-			}
-		}
+		out[i] = noteFromRow(r, b, entries)
 	}
 	return out, nil
 }
@@ -300,7 +369,10 @@ func (s *Service) RecentNotes(ctx context.Context, limit int) ([]Note, error) {
 	}
 	out := make([]Note, len(rows))
 	for i, r := range rows {
-		out[i] = Note{ID: r.ID.UUID, BookID: r.BookID.UUID, BookTitle: r.BookTitle, Body: r.Body, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+		out[i] = Note{
+			ID: r.ID.UUID, BookID: r.BookID.UUID, BookTitle: r.BookTitle, Body: r.Body, Lang: r.Lang, BodyEN: r.BodyEn.String,
+			Source: r.Source, Page: int(r.Page.Int64), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		}
 		if r.TocEntryID.Valid && r.EntryTitle != "" {
 			out[i].EntryID, out[i].EntryLabel, out[i].EntryTitle = r.TocEntryID.UUID.UUID, r.EntryLabel, r.EntryTitle
 		}
@@ -336,13 +408,15 @@ func (s *Service) FindNote(ctx context.Context, ref string) (uuid.UUID, error) {
 	return uuid.UUID{}, fmt.Errorf("note %q is ambiguous", ref)
 }
 
-// UpdateNote replaces a note's text.
-func (s *Service) UpdateNote(ctx context.Context, id uuid.UUID, body string) error {
-	body = strings.TrimSpace(body)
-	if body == "" {
-		return errors.New("empty note")
+// UpdateNote replaces a note's text, language and English rendering (its
+// entry, source and page stay as they were).
+func (s *Service) UpdateNote(ctx context.Context, id uuid.UUID, in NoteInput) error {
+	if err := in.normalize(); err != nil {
+		return err
 	}
-	n, err := s.st.UpdateNote(ctx, db.UpdateNoteParams{Body: body, UpdatedAt: s.now(), ID: dbID(id)})
+	n, err := s.st.UpdateNote(ctx, db.UpdateNoteParams{
+		Body: in.Body, Lang: in.Lang, BodyEn: ns(in.BodyEN), UpdatedAt: s.now(), ID: dbID(id),
+	})
 	if err == nil && n == 0 {
 		err = fmt.Errorf("note %s: %w", id, ErrNotFound)
 	}

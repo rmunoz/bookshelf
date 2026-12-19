@@ -92,6 +92,7 @@ type Embedding struct {
 	ContentHash string
 	Vector      []byte
 	UpdatedAt   time.Time
+	NoteID      dbtype.NullUUID
 }
 
 type Note struct {
@@ -101,6 +102,10 @@ type Note struct {
 	Body       string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	Lang       string
+	BodyEn     sql.NullString
+	Source     string
+	Page       sql.NullInt64
 }
 
 type PdfIndex struct {

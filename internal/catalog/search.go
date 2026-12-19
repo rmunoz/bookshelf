@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 	"uuid"
 
 	"github.com/rmunoz/bookshelf/internal/store"
@@ -34,6 +35,9 @@ type SearchResult struct {
 	Snippet   string     `json:"snippet,omitempty"`
 	Entries   []EntryHit `json:"entries,omitempty"`
 	More      int        `json:"more_entries,omitzero"` // matching entries not shown
+	// Notes are the user's own notes on this book that matched.
+	Notes     []NoteHit `json:"notes,omitempty"`
+	MoreNotes int       `json:"more_notes,omitzero"`
 	// Match says how the book was found when semantic search took part:
 	// "text", "meaning" or "both".
 	Match string `json:"match,omitempty"`
@@ -49,6 +53,21 @@ type EntryHit struct {
 	PageStart int       `json:"page_start,omitzero"`
 	PageEnd   int       `json:"page_end,omitzero"`
 }
+
+// NoteHit is a matching note of the user. Snippet marks matched words with
+// [brackets] when found by words.
+type NoteHit struct {
+	ID         uuid.UUID `json:"id"`
+	Lang       string    `json:"lang"`
+	EntryLabel string    `json:"entry_label,omitempty"`
+	EntryTitle string    `json:"entry_title,omitempty"`
+	Page       int       `json:"page,omitzero"`
+	Snippet    string    `json:"snippet"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// notesPerBook is how many matching notes a result lists.
+const notesPerBook = 3
 
 // SearchResponse is a search with a note on how semantic search went.
 type SearchResponse struct {
@@ -66,7 +85,8 @@ func (s *Service) Search(ctx context.Context, o SearchOptions) ([]SearchResult, 
 	return res.Results, err
 }
 
-// SearchDetailed searches book metadata and tables of contents.
+// SearchDetailed searches book metadata, tables of contents and the user's
+// notes (a book also surfaces when only its notes match).
 //
 // Full text: Query accepts FTS5 syntax ("hilbert space" OR "inner product",
 // prefix*, NEAR, title:...). Plain words are matched all together, then any
@@ -107,15 +127,29 @@ func (s *Service) SearchDetailed(ctx context.Context, o SearchOptions) (SearchRe
 		// Positions (1-based) of each entry within this book's text and
 		// semantic hits, to order the entries shown when both took part.
 		entryText, entrySem map[uuid.UUID]int
+		// The user's notes that matched, in the order first found.
+		notes     map[uuid.UUID]*noteRefT
+		noteOrder []uuid.UUID
+		noteN     int // text-matched notes, for the breadth bonus
+		noteSem   int // semantic note hits seen so far
 	}
 	groups := map[uuid.UUID]*group{}
 	get := func(id uuid.UUID) *group {
 		g := groups[id]
 		if g == nil {
-			g = &group{res: SearchResult{Book: summary[id]}, entryText: map[uuid.UUID]int{}, entrySem: map[uuid.UUID]int{}}
+			g = &group{res: SearchResult{Book: summary[id]}, entryText: map[uuid.UUID]int{}, entrySem: map[uuid.UUID]int{}, notes: map[uuid.UUID]*noteRefT{}}
 			groups[id] = g
 		}
 		return g
+	}
+	noteRef := func(g *group, id uuid.UUID) *noteRefT {
+		r := g.notes[id]
+		if r == nil {
+			r = &noteRefT{}
+			g.notes[id] = r
+			g.noteOrder = append(g.noteOrder, id)
+		}
+		return r
 	}
 	hasEntry := func(g *group, id uuid.UUID) bool {
 		return slices.ContainsFunc(g.entries, func(h store.SearchHit) bool { return h.TocEntryID.UUID.UUID == id })
@@ -149,8 +183,31 @@ func (s *Service) SearchDetailed(ctx context.Context, o SearchOptions) (SearchRe
 				g.res.Snippet = h.Snippet
 			}
 		}
+		// Notes found by all the words (a loose match on notes would surface
+		// books on one stray word; meaning covers those).
+		nhits, nloose, err := matchFTS(o.Query, func(m string, limit int) ([]store.NoteHit, error) {
+			return store.SearchNotes(ctx, s.st.DB, m, limit)
+		})
+		if err != nil {
+			return resp, err
+		}
+		if !nloose {
+			for _, h := range nhits {
+				id := h.BookID.UUID
+				if _, ok := summary[id]; !ok {
+					continue
+				}
+				g := get(id)
+				if !g.text || h.Score < g.ftsScore {
+					g.text, g.ftsScore = true, h.Score
+				}
+				r := noteRef(g, h.NoteID.UUID)
+				r.textPos, r.snippet = len(g.noteOrder), h.Snippet
+				g.noteN++
+			}
+		}
 		for _, g := range groups {
-			n := len(g.entries)
+			n := len(g.entries) + g.noteN
 			if g.res.BookMatch {
 				n++
 			}
@@ -181,6 +238,14 @@ func (s *Service) SearchDetailed(ctx context.Context, o SearchOptions) (SearchRe
 				g := get(h.book)
 				if !g.meaning {
 					g.meaning, g.semBest = true, h.sim
+				}
+				if h.note != (uuid.UUID{}) {
+					r := noteRef(g, h.note)
+					if r.semPos == 0 {
+						g.noteSem++
+						r.semPos = g.noteSem
+					}
+					continue
 				}
 				if h.entry == (uuid.UUID{}) {
 					continue
@@ -244,6 +309,10 @@ func (s *Service) SearchDetailed(ctx context.Context, o SearchOptions) (SearchRe
 			slices.SortStableFunc(g.entries, func(a, b store.SearchHit) int {
 				return cmp.Compare(entryScore(b), entryScore(a))
 			})
+			slices.SortStableFunc(g.noteOrder, func(a, b uuid.UUID) int {
+				ra, rb := g.notes[a], g.notes[b]
+				return cmp.Compare(fuse(rb.textPos, rb.semPos, rb.textPos > 0, rb.semPos > 0), fuse(ra.textPos, ra.semPos, ra.textPos > 0, ra.semPos > 0))
+			})
 			switch {
 			case g.text && g.meaning:
 				g.res.Match = "both"
@@ -282,6 +351,13 @@ func (s *Service) SearchDetailed(ctx context.Context, o SearchOptions) (SearchRe
 			g.entries = g.entries[:o.EntriesPerBook]
 		}
 		if err := s.fillEntries(ctx, &g.res, g.entries); err != nil {
+			return resp, err
+		}
+		if len(g.noteOrder) > notesPerBook {
+			g.res.MoreNotes = len(g.noteOrder) - notesPerBook
+			g.noteOrder = g.noteOrder[:notesPerBook]
+		}
+		if err := s.fillNotes(ctx, &g.res, g.noteOrder, g.notes); err != nil {
 			return resp, err
 		}
 		resp.Results = append(resp.Results, g.res)
@@ -382,4 +458,63 @@ func (s *Service) fillEntries(ctx context.Context, res *SearchResult, hits []sto
 		res.Entries = append(res.Entries, e)
 	}
 	return nil
+}
+
+// noteRefT tracks how one note matched: its position in the text and
+// semantic rankings of its book (0 = not found that way).
+type noteRefT struct {
+	textPos, semPos int
+	snippet         string
+}
+
+// fillNotes turns the matched notes of a result into NoteHits.
+func (s *Service) fillNotes(ctx context.Context, res *SearchResult, order []uuid.UUID, refs map[uuid.UUID]*noteRefT) error {
+	if len(order) == 0 {
+		return nil
+	}
+	type entry struct{ label, title string }
+	var entries map[uuid.UUID]entry
+	for _, id := range order {
+		n, err := s.st.GetNote(ctx, dbID(id))
+		if err != nil {
+			continue // deleted since it was indexed
+		}
+		var label, title string
+		if n.TocEntryID.Valid {
+			if entries == nil {
+				rows, err := s.st.ListToc(ctx, dbID(res.Book.ID))
+				if err != nil {
+					return err
+				}
+				entries = make(map[uuid.UUID]entry, len(rows))
+				for _, r := range rows {
+					entries[r.ID.UUID] = entry{r.Label.String, r.Title}
+				}
+			}
+			e := entries[n.TocEntryID.UUID.UUID]
+			label, title = e.label, e.title
+		}
+		snip := refs[id].snippet
+		if snip == "" { // found by meaning only: the start of the note
+			text := n.Body
+			if n.BodyEn.String != "" {
+				text = n.BodyEn.String
+			}
+			snip = strings.NewReplacer("[", "(", "]", ")").Replace(truncate(text, 220))
+		}
+		res.Notes = append(res.Notes, NoteHit{
+			ID: n.ID.UUID, Lang: n.Lang, EntryLabel: label, EntryTitle: title, Page: int(n.Page.Int64),
+			Snippet: snip, CreatedAt: n.CreatedAt,
+		})
+	}
+	return nil
+}
+
+func truncate(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
 }

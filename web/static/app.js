@@ -270,8 +270,9 @@ function openNode(n) {
 function noteCard(n, withBook = false) {
   const where = [withBook ? html`<a href="#/book/${n.book_id}">${n.book_title}</a>` : "", n.entry_title ? html`<span>${[n.entry_label, n.entry_title].filter(Boolean).join(" ")}</span>` : ""].filter(Boolean);
   return html`<div class="panel note" id="${n.entry_id ? `note-${n.entry_id}` : ""}">
-    <div class="note-head">${where.length ? html`<span class="where">${where.map((w, i) => html`${i ? " › " : ""}${w}`)}</span>` : ""}<span class="muted">${fmtDate(n.created_at)}</span></div>
-    <div class="note-body">${n.body}</div>
+    <div class="note-head">${where.length ? html`<span class="where">${where.map((w, i) => html`${i ? " › " : ""}${w}`)}</span>` : ""}<span class="muted">${n.page ? `p. ${n.page} · ` : ""}${n.source === "voice" ? "🎙 " : ""}${fmtDate(n.created_at)}</span> ${n.lang && n.lang !== "en" ? html`<span class="badge" title="Written in this language">${n.lang}</span>` : ""}</div>
+    <div class="note-body" lang="${n.lang || "en"}">${n.body}</div>
+    ${n.body_en ? html`<details class="note-en"><summary>English rendering</summary><div class="note-body">${n.body_en}</div></details>` : ""}
   </div>`;
 }
 
@@ -369,6 +370,8 @@ async function searchView(params) {
         ${r.entries?.length ? html`<ul>${r.entries.map((e) => html`<li><span class="label muted">${e.label || ""}</span> ${mark(e.title, q)} ${e.page_start ? html`<span class="muted">p. ${e.page_start}</span>` : ""}
             ${e.path?.length ? html`<div class="path">${e.path.join(" › ")}</div>` : ""}</li>`)}</ul>` : ""}
         ${r.more_entries ? html`<div class="muted" style="font-size:13px">+ ${plural(r.more_entries, "more match")}</div>` : ""}
+        ${r.notes?.length ? html`<ul class="note-hits">${r.notes.map((n) => html`<li><span class="muted">✎ your note${n.entry_title ? ` on ${[n.entry_label, n.entry_title].filter(Boolean).join(" ")}` : ""}${n.page ? ` · p. ${n.page}` : ""}${n.lang !== "en" ? ` · ${n.lang}` : ""}</span><div class="snip">${snippet(n.snippet)}</div></li>`)}</ul>
+          ${r.more_notes ? html`<div class="muted" style="font-size:13px">+ ${plural(r.more_notes, "more note")}</div>` : ""}` : ""}
       </div></a>`)}</div>` : pages.count ? "" : html`<div class="empty">Nothing found. Try other words, or <code>"exact phrase"</code>, <code>prefix*</code>, <code>a OR b</code>.</div>`}
     ${pages.count ? pageResults(pages, q) : ""}`);
 }

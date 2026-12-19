@@ -35,16 +35,19 @@ func (s *Service) SetEmbedder(e Embedder) { s.embedder = e }
 // HasEmbedder reports whether semantic search is configured.
 func (s *Service) HasEmbedder() bool { return s.embedder != nil }
 
-// embedItem is one text to embed: a whole book or a chapter-level entry.
+// embedItem is one text to embed: a whole book, a chapter-level entry or one
+// of the user's notes.
 type embedItem struct {
 	item, book uuid.UUID
 	entry      uuid.UUID // zero for the whole-book vector
+	note       uuid.UUID // set for a note
 	text       string
 }
 
 // embedTexts builds the texts that represent the library: one per book
 // (title, authors, topics, description) and one per TOC entry of depth 0
-// or 1, with its book, parent and child titles as context (DESIGN.md §6).
+// or 1, with its book, parent and child titles as context (DESIGN.md §6),
+// and one per note of the user, from its English rendering when it has one.
 func (s *Service) embedTexts(ctx context.Context) ([]embedItem, error) {
 	sums, err := s.summaries(ctx)
 	if err != nil {
@@ -105,6 +108,18 @@ func (s *Service) embedTexts(ctx context.Context) ([]embedItem, error) {
 			}
 		}
 		walk(b.TOC, 0, "")
+
+		notes, err := s.Notes(ctx, b.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range notes {
+			head := "Reading note on " + b.Title
+			if n.EntryTitle != "" {
+				head += " — " + join(" ", n.EntryLabel, n.EntryTitle)
+			}
+			items = append(items, embedItem{item: n.ID, book: b.ID, entry: n.EntryID, note: n.ID, text: head + ": " + n.searchText()})
+		}
 	}
 	return items, nil
 }
@@ -177,12 +192,15 @@ func (s *Service) EmbedLibrary(ctx context.Context, all bool, progress func(done
 			now := s.now()
 			for i, j := range chunk {
 				v := normalize(vecs[i])
-				entry := dbtype.NullUUID{}
+				entry, note := dbtype.NullUUID{}, dbtype.NullUUID{}
 				if j.entry != (uuid.UUID{}) {
 					entry = dbtype.Some(dbID(j.entry))
 				}
+				if j.note != (uuid.UUID{}) {
+					note = dbtype.Some(dbID(j.note))
+				}
 				if err := tx.UpsertEmbedding(ctx, db.UpsertEmbeddingParams{
-					ItemID: dbID(j.item), BookID: dbID(j.book), TocEntryID: entry, Model: model,
+					ItemID: dbID(j.item), BookID: dbID(j.book), TocEntryID: entry, NoteID: note, Model: model,
 					Dims: int64(len(v)), ContentHash: j.hash, Vector: encodeVector(v), UpdatedAt: now,
 				}); err != nil {
 					return err
@@ -251,8 +269,8 @@ type vectorCache struct {
 }
 
 type vecItem struct {
-	book, entry uuid.UUID
-	v           []float32
+	book, entry, note uuid.UUID
+	v                 []float32
 }
 
 func (s *Service) vectors(ctx context.Context) ([]vecItem, error) {
@@ -277,15 +295,18 @@ func (s *Service) vectors(ctx context.Context) ([]vecItem, error) {
 		if r.TocEntryID.Valid {
 			items[i].entry = r.TocEntryID.UUID.UUID
 		}
+		if r.NoteID.Valid {
+			items[i].note = r.NoteID.UUID.UUID
+		}
 	}
 	c.items, c.stamp = items, key
 	return items, nil
 }
 
-// semHit is a vector match: a whole book (zero entry) or a TOC entry.
+// semHit is a vector match: a whole book (zero entry), a TOC entry or a note.
 type semHit struct {
-	book, entry uuid.UUID
-	sim         float64
+	book, entry, note uuid.UUID
+	sim               float64
 }
 
 // semantic returns the n items closest in meaning to query. It returns no
@@ -311,7 +332,7 @@ func (s *Service) semantic(ctx context.Context, query string, n int) ([]semHit, 
 		for i, x := range it.v {
 			dot += x * q[i]
 		}
-		hits = append(hits, semHit{book: it.book, entry: it.entry, sim: float64(dot)})
+		hits = append(hits, semHit{book: it.book, entry: it.entry, note: it.note, sim: float64(dot)})
 	}
 	slices.SortFunc(hits, func(a, b semHit) int { return cmp.Compare(b.sim, a.sim) })
 	return hits[:min(n, len(hits))], nil

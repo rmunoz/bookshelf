@@ -37,6 +37,9 @@ locally. See [DESIGN.md](DESIGN.md) for the design.
 - **Reading log and notes.** Mark books as want, reading, finished, abandoned
   or reference, with dates and ratings, and attach notes to a book or to one of
   its chapters. Usage is stored apart from the catalog and never modifies it.
+  Notes keep your own words in the language you wrote them (Spanish or
+  English, dictated or typed) plus an English rendering for search; search
+  finds them next to books and chapters.
 - **Curation.** A retagging skill merges near-duplicate topics, splits
   overloaded ones, fixes parents and levels, and clears review flags. Book
   relations (prerequisite, follow-up, companion, alternative, new edition) are
@@ -74,6 +77,8 @@ bookshelf topics                 # topic tree with book counts
 bookshelf read 258b4b1d          # log that you are reading it (want, finished…)
 bookshelf reading                # your reading log
 bookshelf notes add 258b4b1d --entry 4.11 "Giry monad: see also Panangaden"
+bookshelf notes add 258b4b1d --entry 4.11 --lang es --source voice --page 212 \
+  --en "The Giry monad surprised me." "La mónada de Giry me sorprendió."
 bookshelf pdf 258b4b1d 4.11      # where that section is in your PDF copy
 bookshelf scan                   # PDFs in ~/Books the catalog does not know yet
 bookshelf index-pages            # index the text of your PDFs, page by page
@@ -183,7 +188,8 @@ claude mcp add --scope user bookshelf -- bookshelf mcp
 
 Read tools: `search`, `get_book`, `get_toc`, `browse`, `list_taxonomy`,
 `related_books`, `locate_in_pdf`, `search_pages`, `scan_library`, `reading_log`, `get_notes`. Usage tools
-`log_reading` and `add_note` record what you read and think, only when you ask.
+`log_reading` and `add_note` record what you read and think, only when you ask
+(the `reading-notes` skill turns a dictation into a note).
 Write tools — `lookup_isbn`, `add_book`, `update_book`, `manage_topics`,
 `relate_books` — need `bookshelf mcp --write`, which this repository's
 `.mcp.json` enables.

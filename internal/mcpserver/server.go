@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"uuid"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -21,7 +22,7 @@ Work in levels to save context: search (compact hits) â†’ get_book (metadata) â†
 
 Book references accept a full id, the short id (last 8 characters) or an ISBN.
 
-The user's reading log and notes are kept apart from the catalog: reading_log shows what they are reading, want to read or have finished, and get_notes what they wrote about a book or chapter. Use them to connect new questions to what they already read. Only call log_reading or add_note when the user asks you to record something.
+The user's reading log and notes are kept apart from the catalog: reading_log shows what they are reading, want to read or have finished, and get_notes what they wrote about a book or chapter (in the language they wrote it, with an English rendering for search when it is not English; search also finds their notes). Use them to connect new questions to what they already read. Only call log_reading or add_note when the user asks you to record something.
 
 When the user owns a PDF of a book and wants to go into a chapter or section (explain it, work through it, check a definition), call locate_in_pdf and read just those pages of the file with your file reading tool; do not read whole books. To find where a concept is actually discussed inside the PDFs (not just in titles and chapter names), call search_pages: it matches the text of every indexed PDF page and returns the PDF page, printed page and section, ready to read.`
 
@@ -48,7 +49,7 @@ func New(svc *catalog.Service, o Options) *mcp.Server {
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "search",
-		Description: "Search the user's books: titles, authors, topics, descriptions and every table-of-contents entry. Returns matching books with their best matching chapters/sections. Use English terms and FTS5 syntax: \"exact phrase\", OR, NOT, prefix*. Plain words must all match (falling back to any). When the library is embedded (semantic: \"on\" in the result), it also matches by meaning, so a short natural-language description of the topic works too; match tells how each book was found.",
+		Description: "Search the user's books: titles, authors, topics, descriptions and every table-of-contents entry. Returns matching books with their best matching chapters/sections and the user's own notes that match (a book also appears when only its notes do). Use English terms and FTS5 syntax: \"exact phrase\", OR, NOT, prefix*. Plain words must all match (falling back to any). When the library is embedded (semantic: \"on\" in the result), it also matches by meaning, so a short natural-language description of the topic works too; match tells how each book was found.",
 		Annotations: readOnly,
 	}, h.search)
 	mcp.AddTool(s, &mcp.Tool{
@@ -108,7 +109,7 @@ func New(svc *catalog.Service, o Options) *mcp.Server {
 	}, h.logReading)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "add_note",
-		Description: "Add a note from the user to a book, optionally attached to a TOC entry (label such as \"3.2\", exact title, or entry id). Only when the user asks.",
+		Description: "Add a note from the user to a book, optionally attached to a TOC entry (label such as \"3.2\", exact title, or entry id). Keep the user's words and language (text, lang); when it is not English also pass an English rendering (text_en). Only when the user asks.",
 	}, h.addNote)
 
 	if o.Write {
@@ -420,9 +421,13 @@ func (h *handlers) logReading(ctx context.Context, _ *mcp.CallToolRequest, in lo
 }
 
 type addNoteIn struct {
-	Book  string `json:"book" jsonschema:"book id, short id or ISBN"`
-	Entry string `json:"entry,omitempty" jsonschema:"TOC entry: label (\"3.2\"), exact title or id"`
-	Text  string `json:"text" jsonschema:"the note, in the user's words"`
+	Book   string `json:"book" jsonschema:"book id, short id or ISBN"`
+	Entry  string `json:"entry,omitempty" jsonschema:"TOC entry: label (\"3.2\"), exact title or id"`
+	Text   string `json:"text" jsonschema:"the note in the user's own words and language, only cleaned up for punctuation and paragraphs (never rewritten)"`
+	Lang   string `json:"lang,omitempty" jsonschema:"language of text, ISO 639-1 (\"es\", \"en\"); default en"`
+	TextEN string `json:"text_en,omitempty" jsonschema:"English rendering of text when it is not English; used only to find the note by meaning and words"`
+	Source string `json:"source,omitempty" jsonschema:"typed (default), voice (dictated and transcribed) or other"`
+	Page   int    `json:"page,omitempty" jsonschema:"printed page the note refers to"`
 }
 
 func (h *handlers) addNote(ctx context.Context, _ *mcp.CallToolRequest, in addNoteIn) (*mcp.CallToolResult, any, error) {
@@ -430,11 +435,11 @@ func (h *handlers) addNote(ctx context.Context, _ *mcp.CallToolRequest, in addNo
 	if err != nil {
 		return nil, nil, err
 	}
-	n, err := h.svc.AddNote(ctx, b.ID, in.Entry, in.Text)
+	n, err := h.svc.AddNote(ctx, b.ID, catalog.NoteInput{Entry: in.Entry, Body: in.Text, Lang: in.Lang, BodyEN: in.TextEN, Source: in.Source, Page: in.Page})
 	if err != nil {
 		return nil, nil, err
 	}
-	return result(map[string]any{"added": n.ID, "title": b.Title, "entry": n.EntryLabel + " " + n.EntryTitle})
+	return result(map[string]any{"added": n.ID, "title": b.Title, "entry": strings.TrimSpace(n.EntryLabel + " " + n.EntryTitle), "lang": n.Lang, "source": n.Source})
 }
 
 // --- write tools -----------------------------------------------------------
