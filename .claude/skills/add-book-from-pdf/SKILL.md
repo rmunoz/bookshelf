@@ -64,4 +64,6 @@ to keep.
 
 Show the compact summary (title, authors, ISBN, area › topics, level, copies,
 TOC counts, uncertainties) and write only after the user confirms. Report
-the short id and any warnings.
+the short id and any warnings. Then refresh semantic search with `bookshelf embed` (Bash; it embeds only
+new or changed items and takes seconds). If it reports that Ollama is not
+reachable, say so in one line and carry on: text search still works.

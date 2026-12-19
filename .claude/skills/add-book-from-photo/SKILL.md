@@ -57,4 +57,6 @@ existing topics, level, own-words description). Copies: `{"format":
 
 Write only after the user confirms (they may drop rows): `manage_topics` for
 agreed new topics → `add_book` per book → `relate_books` for clear relations.
-Report the short ids and anything left for review.
+Report the short ids and anything left for review. Then refresh semantic search with `bookshelf embed` (Bash; it embeds only
+new or changed items and takes seconds). If it reports that Ollama is not
+reachable, say so in one line and carry on: text search still works.
