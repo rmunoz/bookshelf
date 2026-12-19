@@ -29,9 +29,18 @@ For each book:
      lists chapter titles with page ranges but **without chapter numbers**
      (number them 1..n when the book numbers its chapters, and skip the
      Front/Back Matter rows). Long books paginate the list ("Show all").
-     Section-level TOCs are in the *Front Matter* PDF; fetching it is a
-     download, so ask the user first — or offer `add-book-from-pdf` if they
-     own the PDF.
+     Chapter pages show only the abstract, not the sections.
+     Section-level TOCs are in the *Front Matter* PDF
+     (`/content/pdf/bfm:<eBook ISBN>/1`, about 20 pages, free); fetching it
+     is a download, so ask the user first — or offer `add-book-from-pdf` if
+     they own the PDF. `curl` gets a bot-detection "Client Challenge" page
+     instead of the PDF: do not try to get around it. Instead, with a
+     Springer page open in the built-in browser, run
+     [`pdf-text.js`](pdf-text.js) (set `PDF_URL`) with `javascript_tool`:
+     it fetches the PDF in the page and returns its text. The "Contents"
+     pages come last. Word spaces are often lost and symbols (σ, μ, ×) come
+     out as control characters: restore them, keep printed typos, and put
+     any guess in `review_notes`.
    - O'Reilly/Manning: the TOC is on the page (chapters and sections).
    - Store pages rarely have a TOC: say so and offer `add-book-from-pdf`.
 2. **`lookup_isbn`** to fill gaps (it may also return a TOC from Open Library).
