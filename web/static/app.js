@@ -64,6 +64,7 @@ function topicPath(slug) {
 async function loadTaxonomy() {
   const [config, tax] = await Promise.all([api("config"), api("taxonomy")]);
   state.config = config;
+  document.getElementById("version").textContent = config.version;
   state.taxonomy = tax;
   state.areas = new Map(tax.areas.map((a) => [a.slug, a]));
   state.topics.clear();

@@ -79,6 +79,8 @@ button, select, input { font: inherit; color: inherit; }
 .search input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent); }
 
 main { padding: 24px 28px 64px; }
+.foot { padding: 0 28px 24px; color: var(--muted); font-size: 12px; display: flex; gap: 8px; }
+.foot a { text-decoration: underline; text-underline-offset: 2px; }
 .muted { color: var(--muted); }
 .empty { padding: 48px; text-align: center; color: var(--muted); }
 .error { padding: 24px; color: var(--rel-prerequisite); }
