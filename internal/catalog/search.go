@@ -10,6 +10,7 @@ import (
 	"uuid"
 
 	"github.com/rmunoz/bookshelf/internal/store"
+	"github.com/rmunoz/bookshelf/internal/store/dbtype"
 )
 
 // SearchOptions configures a search.
@@ -18,6 +19,9 @@ type SearchOptions struct {
 	Filter         Filter
 	Limit          int // books; default 10
 	EntriesPerBook int // default 5
+	// Mode is "text" (full-text only), "meaning" (semantic only) or empty
+	// for hybrid: both, fused, when an embedder is configured.
+	Mode string
 }
 
 // SearchResult is one matching book with its best matching TOC entries.
@@ -30,6 +34,9 @@ type SearchResult struct {
 	Snippet   string     `json:"snippet,omitempty"`
 	Entries   []EntryHit `json:"entries,omitempty"`
 	More      int        `json:"more_entries,omitzero"` // matching entries not shown
+	// Match says how the book was found when semantic search took part:
+	// "text", "meaning" or "both".
+	Match string `json:"match,omitempty"`
 }
 
 // EntryHit is a matching TOC entry.
@@ -43,15 +50,37 @@ type EntryHit struct {
 	PageEnd   int       `json:"page_end,omitzero"`
 }
 
-// Search runs a full-text search over book metadata and tables of contents.
-//
-// Query accepts FTS5 syntax ("hilbert space" OR "inner product", prefix*,
-// NEAR, title:...). Plain words are matched all together, then any of them
-// if that finds nothing.
+// SearchResponse is a search with a note on how semantic search went.
+type SearchResponse struct {
+	Results []SearchResult `json:"results"`
+	// Semantic is "on" (used), "off" (not configured or text mode),
+	// "empty" (nothing embedded yet: run bookshelf embed) or "unavailable"
+	// (the embedder failed; results are full-text only).
+	Semantic      string `json:"semantic"`
+	SemanticError string `json:"semantic_error,omitempty"`
+}
+
+// Search runs a search and returns only the results; see SearchDetailed.
 func (s *Service) Search(ctx context.Context, o SearchOptions) ([]SearchResult, error) {
+	res, err := s.SearchDetailed(ctx, o)
+	return res.Results, err
+}
+
+// SearchDetailed searches book metadata and tables of contents.
+//
+// Full text: Query accepts FTS5 syntax ("hilbert space" OR "inner product",
+// prefix*, NEAR, title:...). Plain words are matched all together, then any
+// of them if that finds nothing.
+//
+// Semantic (when an embedder is set and the library is embedded): the query
+// is matched by meaning against books and chapter-level entries. In hybrid
+// mode both rankings are fused with Reciprocal Rank Fusion, so books found
+// either way surface, and those found both ways rank first.
+func (s *Service) SearchDetailed(ctx context.Context, o SearchOptions) (SearchResponse, error) {
+	resp := SearchResponse{Results: []SearchResult{}, Semantic: "off"}
 	o.Query = strings.TrimSpace(o.Query)
 	if o.Query == "" {
-		return nil, errors.New("empty search query")
+		return resp, errors.New("empty search query")
 	}
 	if o.Limit <= 0 {
 		o.Limit = 10
@@ -59,15 +88,9 @@ func (s *Service) Search(ctx context.Context, o SearchOptions) ([]SearchResult, 
 	if o.EntriesPerBook <= 0 {
 		o.EntriesPerBook = 5
 	}
-
-	hits, err := s.match(ctx, o.Query)
-	if err != nil {
-		return nil, err
-	}
-
 	allowed, err := s.ListBooks(ctx, o.Filter)
 	if err != nil {
-		return nil, err
+		return resp, err
 	}
 	summary := make(map[uuid.UUID]BookSummary, len(allowed))
 	for _, b := range allowed {
@@ -75,55 +98,155 @@ func (s *Service) Search(ctx context.Context, o SearchOptions) ([]SearchResult, 
 	}
 
 	type group struct {
-		res     SearchResult
-		best    float64
-		entries []store.SearchHit
+		res      SearchResult
+		ftsScore float64
+		entries  []store.SearchHit
+		text     bool
+		meaning  bool
+		semBest  float64
 	}
 	groups := map[uuid.UUID]*group{}
-	var order []uuid.UUID
-	for _, h := range hits {
-		id := h.BookID.UUID
-		sum, ok := summary[id]
-		if !ok {
-			continue
-		}
+	get := func(id uuid.UUID) *group {
 		g := groups[id]
 		if g == nil {
-			g = &group{res: SearchResult{Book: sum}, best: h.Score}
+			g = &group{res: SearchResult{Book: summary[id]}}
 			groups[id] = g
-			order = append(order, id)
 		}
-		if h.TocEntryID.Valid {
-			g.entries = append(g.entries, h)
-		} else {
-			g.res.BookMatch = true
-			g.res.Snippet = h.Snippet
+		return g
+	}
+	hasEntry := func(g *group, id uuid.UUID) bool {
+		return slices.ContainsFunc(g.entries, func(h store.SearchHit) bool { return h.TocEntryID.UUID.UUID == id })
+	}
+
+	// Full-text ranking.
+	if o.Mode != "meaning" {
+		hits, err := s.match(ctx, o.Query)
+		if err != nil {
+			return resp, err
+		}
+		for _, h := range hits {
+			id := h.BookID.UUID
+			if _, ok := summary[id]; !ok {
+				continue
+			}
+			g := get(id)
+			if !g.text {
+				g.text, g.ftsScore = true, h.Score
+			}
+			if h.TocEntryID.Valid {
+				g.entries = append(g.entries, h)
+			} else {
+				g.res.BookMatch = true
+				g.res.Snippet = h.Snippet
+			}
+		}
+		for _, g := range groups {
+			n := len(g.entries)
+			if g.res.BookMatch {
+				n++
+			}
+			// bm25 is negative (lower is better); breadth of matches adds a bonus.
+			g.ftsScore = -g.ftsScore * (1 + 0.15*float64(min(n-1, 4)))
 		}
 	}
 
-	results := make([]SearchResult, 0, len(order))
-	for _, id := range order {
-		g := groups[id]
-		n := len(g.entries)
-		if g.res.BookMatch {
-			n++
+	// Semantic ranking.
+	if o.Mode != "text" && s.embedder != nil {
+		hits, err := s.semantic(ctx, o.Query, 400)
+		switch {
+		case err != nil:
+			resp.Semantic, resp.SemanticError = "unavailable", err.Error()
+		case len(hits) == 0:
+			resp.Semantic = "empty"
+		default:
+			resp.Semantic = "on"
+			// Keep what is reasonably close: relative to the best match.
+			cut := hits[0].sim - 0.12
+			for _, h := range hits {
+				if h.sim < cut {
+					break
+				}
+				if _, ok := summary[h.book]; !ok {
+					continue
+				}
+				g := get(h.book)
+				if !g.meaning {
+					g.meaning, g.semBest = true, h.sim
+				}
+				if h.entry != (uuid.UUID{}) && !hasEntry(g, h.entry) {
+					g.entries = append(g.entries, store.SearchHit{
+						BookID: dbID(h.book), TocEntryID: dbtype.Some(dbID(h.entry)), Score: h.sim,
+					})
+				}
+			}
 		}
-		// bm25 is negative (lower is better); breadth of matches adds a bonus.
-		g.res.Score = math.Round(-g.best*(1+0.15*float64(min(n-1, 4)))*100) / 100
+	}
+
+	ranked := make([]*group, 0, len(groups))
+	for _, g := range groups {
+		ranked = append(ranked, g)
+	}
+	if resp.Semantic == "on" {
+		// Reciprocal Rank Fusion of the two rankings.
+		rank := func(keep func(*group) bool, score func(*group) float64) map[*group]int {
+			var list []*group
+			for _, g := range ranked {
+				if keep(g) {
+					list = append(list, g)
+				}
+			}
+			slices.SortStableFunc(list, func(a, b *group) int { return cmp.Compare(score(b), score(a)) })
+			m := make(map[*group]int, len(list))
+			for i, g := range list {
+				m[g] = i + 1
+			}
+			return m
+		}
+		textRank := rank(func(g *group) bool { return g.text }, func(g *group) float64 { return g.ftsScore })
+		semRank := rank(func(g *group) bool { return g.meaning }, func(g *group) float64 { return g.semBest })
+		const k = 60
+		for _, g := range ranked {
+			score := 0.0
+			if r, ok := textRank[g]; ok {
+				score += 1 / float64(k+r)
+			}
+			if r, ok := semRank[g]; ok {
+				score += 1 / float64(k+r)
+			}
+			g.res.Score = math.Round(score*10000) / 100
+			switch {
+			case g.text && g.meaning:
+				g.res.Match = "both"
+			case g.text:
+				g.res.Match = "text"
+			default:
+				g.res.Match = "meaning"
+			}
+		}
+	} else {
+		for _, g := range ranked {
+			g.res.Score = math.Round(g.ftsScore*100) / 100
+		}
+	}
+	slices.SortStableFunc(ranked, func(a, b *group) int {
+		if c := cmp.Compare(b.res.Score, a.res.Score); c != 0 {
+			return c
+		}
+		return cmp.Compare(strings.ToLower(a.res.Book.Title), strings.ToLower(b.res.Book.Title))
+	})
+	ranked = ranked[:min(o.Limit, len(ranked))]
+
+	for _, g := range ranked {
 		if len(g.entries) > o.EntriesPerBook {
 			g.res.More = len(g.entries) - o.EntriesPerBook
 			g.entries = g.entries[:o.EntriesPerBook]
 		}
 		if err := s.fillEntries(ctx, &g.res, g.entries); err != nil {
-			return nil, err
+			return resp, err
 		}
-		results = append(results, g.res)
+		resp.Results = append(resp.Results, g.res)
 	}
-	slices.SortStableFunc(results, func(a, b SearchResult) int { return cmp.Compare(b.Score, a.Score) })
-	if len(results) > o.Limit {
-		results = results[:o.Limit]
-	}
-	return results, nil
+	return resp, nil
 }
 
 // match runs the FTS query with the fallbacks described in Search.

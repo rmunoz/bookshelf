@@ -28,6 +28,9 @@ func (e *ValidationError) Error() string {
 type Service struct {
 	st  *store.Store
 	now func() time.Time
+
+	embedder Embedder // optional: enables semantic search
+	vecs     vectorCache
 }
 
 // New returns a Service backed by st.

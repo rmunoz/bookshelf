@@ -45,7 +45,7 @@ func New(svc *catalog.Service, o Options) *mcp.Server {
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "search",
-		Description: "Full-text search over the user's books: titles, authors, topics, descriptions and every table-of-contents entry. Returns matching books with their best matching chapters/sections. Use English terms and FTS5 syntax: \"exact phrase\", OR, NOT, prefix*. Plain words must all match (falling back to any).",
+		Description: "Search the user's books: titles, authors, topics, descriptions and every table-of-contents entry. Returns matching books with their best matching chapters/sections. Use English terms and FTS5 syntax: \"exact phrase\", OR, NOT, prefix*. Plain words must all match (falling back to any). When the library is embedded (semantic: \"on\" in the result), it also matches by meaning, so a short natural-language description of the topic works too; match tells how each book was found.",
 		Annotations: readOnly,
 	}, h.search)
 	mcp.AddTool(s, &mcp.Tool{
@@ -151,20 +151,25 @@ type searchIn struct {
 	Format         string `json:"format,omitempty" jsonschema:"physical, pdf, epub or other"`
 	Limit          int    `json:"limit,omitempty" jsonschema:"maximum books (default 8)"`
 	EntriesPerBook int    `json:"entries_per_book,omitempty" jsonschema:"maximum TOC entries per book (default 5)"`
+	Mode           string `json:"mode,omitempty" jsonschema:"text (words only), meaning (semantic only) or empty for both"`
 }
 
 func (h *handlers) search(ctx context.Context, _ *mcp.CallToolRequest, in searchIn) (*mcp.CallToolResult, any, error) {
 	if in.Limit == 0 {
 		in.Limit = 8
 	}
-	res, err := h.svc.Search(ctx, catalog.SearchOptions{
-		Query: in.Query, Limit: in.Limit, EntriesPerBook: in.EntriesPerBook,
+	res, err := h.svc.SearchDetailed(ctx, catalog.SearchOptions{
+		Query: in.Query, Limit: in.Limit, EntriesPerBook: in.EntriesPerBook, Mode: in.Mode,
 		Filter: catalog.Filter{Area: in.Area, Topic: in.Topic, Level: catalog.Level(in.Level), Format: catalog.Format(in.Format)},
 	})
 	if err != nil {
 		return nil, nil, err
 	}
-	return result(map[string]any{"results": res, "count": len(res)})
+	out := map[string]any{"results": res.Results, "count": len(res.Results), "semantic": res.Semantic}
+	if res.SemanticError != "" {
+		out["semantic_error"] = res.SemanticError
+	}
+	return result(out)
 }
 
 type bookRef struct {

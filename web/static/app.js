@@ -355,11 +355,12 @@ async function searchView(params) {
   } catch (err) {
     return show(html`<div class="error">Search failed: ${err.message}</div>`);
   }
-  show(html`<div class="page-head"><h1>“${q}”</h1><span class="muted">${plural(res.count, "book")}</span></div>
+  const semNote = { on: "words + meaning", empty: "words only · run bookshelf embed for meaning", unavailable: "words only · Ollama unavailable" }[res.semantic] || "";
+  show(html`<div class="page-head"><h1>“${q}”</h1><span class="muted">${plural(res.count, "book")}${semNote ? ` · ${semNote}` : ""}</span></div>
     ${res.count ? html`<div class="results">${res.results.map((r) => html`<a class="panel result" href="#/book/${r.book.id}">
       ${cover(r.book)}
       <div>
-        <h3>${mark(r.book.title, q)}</h3>
+        <h3>${mark(r.book.title, q)}${r.match === "meaning" ? html` <span class="badge" title="Found by meaning, not by words">≈ by meaning</span>` : ""}</h3>
         <div class="muted">${r.book.authors.join(", ")}${r.book.published_year ? ` · ${r.book.published_year}` : ""}</div>
         ${r.entries?.length ? html`<ul>${r.entries.map((e) => html`<li><span class="label muted">${e.label || ""}</span> ${mark(e.title, q)} ${e.page_start ? html`<span class="muted">p. ${e.page_start}</span>` : ""}
             ${e.path?.length ? html`<div class="path">${e.path.join(" › ")}</div>` : ""}</li>`)}</ul>` : ""}
