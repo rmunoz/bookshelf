@@ -56,14 +56,20 @@ Claude straight to the pages of any chapter.
   confirmation steps of the `add-book-from-url` skill (area and topics from
   `list_taxonomy`, level, own-words description, copies, review notes).
 
-The PDF itself is a digital copy: add `{"format": "pdf", "file_path": "<absolute
-path>", "page_offset": <n>}` to `copies` unless the user says it is not theirs
-to keep.
+The PDF itself is a digital copy: add `{"format": "pdf", "file_path": "<path>",
+"page_offset": <n>}` to `copies` unless the user says it is not theirs to keep.
+PDFs live in the user's `pdf_root` folder (`~/Books`): store the path
+**relative to it** (`crypto/vol1.pdf`); use an absolute path only for a file
+outside the folder. `scan_library` lists the PDFs there that are not in the
+catalog yet, which is the natural to-do list for an intake session; it also
+reports moved files, whose `file_path` should be updated.
 
 ## 4. Confirm, then write
 
 Show the compact summary (title, authors, ISBN, area › topics, level, copies,
 TOC counts, uncertainties) and write only after the user confirms. Report
-the short id and any warnings. Then refresh semantic search with `bookshelf embed` (Bash; it embeds only
+the short id and any warnings. Then index the PDF's text with `bookshelf index-pages` (Bash; only new or
+changed files are processed, so run it once after the batch) and refresh
+semantic search with `bookshelf embed` (Bash; it embeds only
 new or changed items and takes seconds). If it reports that Ollama is not
 reachable, say so in one line and carry on: text search still works.

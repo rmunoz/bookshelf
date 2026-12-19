@@ -205,7 +205,8 @@ func newShowCmd(a *app) *cobra.Command {
 
 func newSearchCmd(a *app) *cobra.Command {
 	var o catalog.SearchOptions
-	var level, format string
+	var level, format, book string
+	var pages bool
 	cmd := &cobra.Command{
 		Use:   "search <query>",
 		Short: "Search titles, authors, topics and tables of contents (by words and meaning)",
@@ -216,8 +217,13 @@ accepted: "exact phrase", OR, NOT, prefix*, NEAR(a b).
 
 Once the library is embedded (bookshelf embed, with Ollama running), search
 also matches by meaning and fuses both rankings: --mode text or --mode
-meaning restricts it to one of them.`,
+meaning restricts it to one of them.
+
+With --pages it searches instead the text of your indexed PDFs (bookshelf
+index-pages) and lists the pages that match, with their printed page and
+section; --book limits it to one book.`,
 		Example: `  bookshelf search hilbert space
+  bookshelf search --pages "zero-knowledge proof"
   bookshelf search '"spectral theorem" OR "self-adjoint operator"' --area mathematics`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -227,6 +233,19 @@ meaning restricts it to one of them.`,
 			}
 			o.Query = strings.Join(args, " ")
 			o.Filter.Level, o.Filter.Format = catalog.Level(level), catalog.Format(format)
+			if pages {
+				res, err := svc.SearchPages(cmd.Context(), catalog.PageSearchOptions{
+					Query: o.Query, Filter: o.Filter, Book: book, Limit: o.Limit, PagesPerBook: o.EntriesPerBook,
+				})
+				if err != nil {
+					return err
+				}
+				if a.asJSON {
+					return printJSON(cmd.OutOrStdout(), res)
+				}
+				printPageSearch(cmd.OutOrStdout(), res)
+				return nil
+			}
 			resp, err := svc.SearchDetailed(cmd.Context(), o)
 			if err != nil {
 				return err
@@ -248,6 +267,8 @@ meaning restricts it to one of them.`,
 	cmd.Flags().IntVarP(&o.Limit, "limit", "n", 10, "maximum number of books")
 	cmd.Flags().IntVar(&o.EntriesPerBook, "entries", 5, "maximum TOC entries per book")
 	cmd.Flags().StringVar(&o.Mode, "mode", "", "text or meaning (default: both when the library is embedded)")
+	cmd.Flags().BoolVar(&pages, "pages", false, "search the text of indexed PDF pages instead of the catalog")
+	cmd.Flags().StringVar(&book, "book", "", "with --pages: only this book (id, short id or ISBN)")
 	jsonFlag(a, cmd)
 	return cmd
 }

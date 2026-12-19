@@ -103,6 +103,15 @@ type Note struct {
 	UpdatedAt  time.Time
 }
 
+type PdfIndex struct {
+	BookID    dbtype.UUID
+	FileHash  string
+	FileSize  int64
+	Pages     int64
+	Chars     int64
+	IndexedAt time.Time
+}
+
 type Reading struct {
 	ID         dbtype.UUID
 	BookID     dbtype.UUID

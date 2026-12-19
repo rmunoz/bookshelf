@@ -99,10 +99,10 @@ topics and tables of contents. Run it without arguments to browse the library.`,
 			root.AddCommand(c)
 		}
 	}
-	add("books", newAddCmd(a), newListCmd(a), newShowCmd(a), newSearchCmd(a), newEditCmd(a), newRmCmd(a), newRelateCmd(a), newLookupCmd(a), newPDFCmd(a))
+	add("books", newAddCmd(a), newListCmd(a), newShowCmd(a), newSearchCmd(a), newEditCmd(a), newRmCmd(a), newRelateCmd(a), newLookupCmd(a), newPDFCmd(a), newScanCmd(a))
 	add("usage", newReadCmd(a), newReadingCmd(a), newNotesCmd(a))
 	add("taxonomy", newAreasCmd(a), newTopicsCmd(a))
-	add("data", newStatsCmd(a), newExportCmd(a), newImportCmd(a), newBackupCmd(a), newReindexCmd(a), newEmbedCmd(a))
+	add("data", newStatsCmd(a), newExportCmd(a), newImportCmd(a), newBackupCmd(a), newReindexCmd(a), newEmbedCmd(a), newIndexPagesCmd(a))
 	add("integrations", newMCPCmd(a), newServeCmd(a), newServiceCmd(a))
 	return root
 }
