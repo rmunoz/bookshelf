@@ -80,6 +80,7 @@ type Copy struct {
 	AcquiredOn sql.NullString
 	Notes      sql.NullString
 	CreatedAt  time.Time
+	PageOffset sql.NullInt64
 }
 
 type Embedding struct {

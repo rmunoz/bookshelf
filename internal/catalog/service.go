@@ -52,6 +52,13 @@ func ns(s string) sql.NullString {
 
 func ni(n int) sql.NullInt64 { return sql.NullInt64{Int64: int64(n), Valid: n != 0} }
 
+func nullInt(p *int) sql.NullInt64 {
+	if p == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: int64(*p), Valid: true}
+}
+
 func notFound(err error, what string) error {
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("%s: %w", what, ErrNotFound)
@@ -186,6 +193,10 @@ func loadBook(ctx context.Context, q *db.Queries, id uuid.UUID) (Book, error) {
 			Format: Format(c.Format), FilePath: c.FilePath.String, URL: c.Url.String,
 			AcquiredOn: c.AcquiredOn.String, Notes: c.Notes.String,
 		})
+		if c.PageOffset.Valid {
+			off := int(c.PageOffset.Int64)
+			b.Copies[len(b.Copies)-1].PageOffset = &off
+		}
 	}
 
 	toc, err := q.ListToc(ctx, row.ID)
@@ -376,6 +387,7 @@ func (s *Service) replaceChildren(ctx context.Context, tx store.Tx, b Book, v va
 		if err := tx.AddCopy(ctx, db.AddCopyParams{
 			ID: dbtype.NewV7(), BookID: id, Format: string(c.Format), FilePath: ns(c.FilePath),
 			Url: ns(c.URL), AcquiredOn: ns(c.AcquiredOn), Notes: ns(c.Notes), CreatedAt: now,
+			PageOffset: nullInt(c.PageOffset),
 		}); err != nil {
 			return err
 		}
