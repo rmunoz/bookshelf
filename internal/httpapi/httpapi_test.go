@@ -37,7 +37,7 @@ func newServer(t *testing.T) (*httptest.Server, catalog.SaveResult) {
 		t.Fatal(err)
 	}
 	static := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>bookshelf</title>")}}
-	srv := httptest.NewServer(httpapi.Handler(svc, httpapi.Options{Static: static, Covers: true}))
+	srv := httptest.NewServer(httpapi.Handler(svc, httpapi.Options{Static: static, Covers: true, CoverDir: t.TempDir()}))
 	t.Cleanup(srv.Close)
 	return srv, res
 }

@@ -18,10 +18,16 @@ import (
 type Options struct {
 	// Static is the web UI to serve at /. Nil serves only the API.
 	Static fs.FS
-	// Covers lets the UI load cover images from Open Library by ISBN.
-	Covers  bool
-	Version string
-	Logger  *slog.Logger
+	// Covers lets the UI show cover images, fetched from Open Library by ISBN
+	// the first time and then served from CoverDir.
+	Covers bool
+	// CoverDir is where downloaded covers are cached. Empty disables the
+	// cache and the UI draws covers instead.
+	CoverDir string
+	// CoverURL overrides the Open Library covers endpoint (tests).
+	CoverURL string
+	Version  string
+	Logger   *slog.Logger
 }
 
 // Handler returns the HTTP handler: the API under /api/ and the UI at /.
@@ -30,6 +36,9 @@ func Handler(svc *catalog.Service, o Options) http.Handler {
 		o.Logger = slog.Default()
 	}
 	h := &handler{svc: svc, opts: o}
+	if o.Covers && o.CoverDir != "" {
+		h.covers = newCoverCache(o.CoverDir, o.CoverURL)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/config", h.config)
 	mux.HandleFunc("GET /api/stats", h.stats)
@@ -42,6 +51,7 @@ func Handler(svc *catalog.Service, o Options) http.Handler {
 	mux.HandleFunc("GET /api/notes", h.recentNotes)
 	mux.HandleFunc("GET /api/search", h.search)
 	mux.HandleFunc("GET /api/graph", h.graph)
+	mux.HandleFunc("GET /api/covers/{isbn}", h.cover)
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, http.StatusNotFound, errors.New("no such endpoint"))
 	})
@@ -52,8 +62,9 @@ func Handler(svc *catalog.Service, o Options) http.Handler {
 }
 
 type handler struct {
-	svc  *catalog.Service
-	opts Options
+	svc    *catalog.Service
+	opts   Options
+	covers *coverCache
 }
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -92,7 +103,7 @@ func (h *handler) failFor(w http.ResponseWriter, r *http.Request, err error) {
 func (h *handler) config(w http.ResponseWriter, _ *http.Request) {
 	h.reply(w, map[string]any{
 		"version":        h.opts.Version,
-		"covers":         h.opts.Covers,
+		"covers":         h.covers != nil,
 		"levels":         catalog.Levels,
 		"formats":        catalog.Formats,
 		"relation_kinds": catalog.RelationKinds,
