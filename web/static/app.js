@@ -350,9 +350,12 @@ async function searchView(params) {
   const q = params.get("q") || "";
   document.getElementById("search-input").value = q;
   if (!q.trim()) return show(html`<div class="empty">Type something to search.</div>`);
-  let res;
+  let res, pages = { results: [], pdf: false };
   try {
-    res = await api(`search${query({ q })}`);
+    [res, pages] = await Promise.all([
+      api(`search${query({ q })}`),
+      api(`search/pages${query({ q })}`).catch(() => pages), // page text is optional
+    ]);
   } catch (err) {
     return show(html`<div class="error">Search failed: ${err.message}</div>`);
   }
@@ -366,7 +369,49 @@ async function searchView(params) {
         ${r.entries?.length ? html`<ul>${r.entries.map((e) => html`<li><span class="label muted">${e.label || ""}</span> ${mark(e.title, q)} ${e.page_start ? html`<span class="muted">p. ${e.page_start}</span>` : ""}
             ${e.path?.length ? html`<div class="path">${e.path.join(" › ")}</div>` : ""}</li>`)}</ul>` : ""}
         ${r.more_entries ? html`<div class="muted" style="font-size:13px">+ ${plural(r.more_entries, "more match")}</div>` : ""}
-      </div></a>`)}</div>` : html`<div class="empty">Nothing found. Try other words, or <code>"exact phrase"</code>, <code>prefix*</code>, <code>a OR b</code>.</div>`}`);
+      </div></a>`)}</div>` : pages.count ? "" : html`<div class="empty">Nothing found. Try other words, or <code>"exact phrase"</code>, <code>prefix*</code>, <code>a OR b</code>.</div>`}
+    ${pages.count ? pageResults(pages, q) : ""}`);
+}
+
+// Matches of the text of the user's PDFs (bookshelf index-pages), with a link
+// that opens the PDF at the page when the server can serve the files.
+function snippet(text) {
+  return raw(esc(text).replace(/\[/g, "<mark>").replace(/\]/g, "</mark>"));
+}
+
+function pageResults(pages, q) {
+  return html`<h2 class="section-title">In the text of your PDFs <span class="muted">${plural(pages.count, "book")}</span></h2>
+    <div class="results">${pages.results.map((r) => html`<div class="panel result">
+      <a href="#/book/${r.book.id}">${cover(r.book)}</a>
+      <div>
+        <h3><a href="#/book/${r.book.id}">${r.book.title}</a></h3>
+        <div class="muted">${r.book.authors.join(", ")}${r.book.published_year ? ` · ${r.book.published_year}` : ""}</div>
+        <ul class="page-hits">${r.pages.map((p) => {
+          const where = html`<span class="pg">${p.printed_page ? `p. ${p.printed_page}` : `PDF p. ${p.pdf_page}`}</span>${p.section ? html` <span class="sec">${p.section}</span>` : ""}`;
+          return html`<li>${pages.pdf
+            ? html`<a class="hit" href="#/pdf/${r.book.id}${query({ page: p.pdf_page, q, printed: p.printed_page || "" })}">${where}<div class="snip">${snippet(p.snippet)}</div></a>`
+            : html`<div class="hit">${where}<div class="snip">${snippet(p.snippet)}</div></div>`}</li>`;
+        })}</ul>
+        ${r.more_pages ? html`<div class="muted" style="font-size:13px">+ ${plural(r.more_pages, "more page")}</div>` : ""}
+      </div></div>`)}</div>`;
+}
+
+// The browser's own PDF viewer, opened at a page. The server streams the file
+// with Range support, so a page deep in a large book loads without the rest.
+async function pdfView(ref, params) {
+  const page = Math.max(1, parseInt(params.get("page"), 10) || 1);
+  const q = params.get("q") || "";
+  const printed = params.get("printed");
+  const b = await api(`books/${encodeURIComponent(ref)}`);
+  document.title = `${b.title} · bookshelf`;
+  const src = `/api/books/${encodeURIComponent(b.id)}/pdf#page=${page}${q ? `&search=${encodeURIComponent(q)}` : ""}`;
+  show(html`<div class="pdf-bar">
+      <a href="${q ? `#/search${query({ q })}` : `#/book/${b.id}`}">← ${q ? "Results" : "Book"}</a>
+      <a href="#/book/${b.id}" class="pdf-title">${b.title}</a>
+      <span class="muted">PDF page ${page}${printed ? ` · printed page ${printed}` : ""}</span>
+      <a href="${src}" target="_blank" rel="noopener">Open in a new tab ↗</a>
+    </div>
+    <iframe class="pdf-frame" title="${b.title}" src="${src}"></iframe>`);
 }
 
 // ---------- router
@@ -387,6 +432,7 @@ async function route() {
       case "book": return await bookView(decodeURIComponent(parts[1] || ""));
       case "graph": return await graphView(params);
       case "search": return await searchView(params);
+      case "pdf": return await pdfView(decodeURIComponent(parts[1] || ""), params);
       case "reading": return await readingView();
       default: show(html`<div class="empty">Page not found.</div>`);
     }

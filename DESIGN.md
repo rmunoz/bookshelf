@@ -591,7 +591,15 @@ by each client, so it needs no service.
     explicit relations as coloured arrows). Force-directed SVG, grouped by
     area, with pan/zoom, drag, hover highlight and find.
   - Reading: reading now, up next, finished, and recent notes.
-  - Search with highlighted TOC hits, by words and meaning.
+  - Search with highlighted TOC hits, by words and meaning, plus the matching
+    PDF pages (`/api/search/pages`, §6 page index) under "In the text of your
+    PDFs". A page hit opens `#/pdf/{book}?page=N`: the browser's built-in PDF
+    viewer in an iframe, pointing at `/api/books/{ref}/pdf#page=N`. That
+    endpoint streams only the file registered on the book's PDF copy
+    (resolved against `pdf_root`, must be a `.pdf`) with Range support; no
+    path comes from the request and the JSON API still hides file paths.
+    No PDF.js bundle: the native viewers (Chrome, Safari, Firefox) honour
+    `#page=`.
 - **Topic similarity** (`catalog/graph.go`): the same topic scores 1, an
   ancestor/descendant 0.6, siblings 0.35 and the same root topic 0.15;
   a book pair's similarity is the symmetric average of each topic's best

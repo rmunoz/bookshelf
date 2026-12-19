@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/rmunoz/bookshelf/internal/config"
 	"github.com/rmunoz/bookshelf/internal/httpapi"
 	"github.com/rmunoz/bookshelf/web"
 )
@@ -42,6 +43,11 @@ and cached on disk (your user cache directory, bookshelf/covers); pass
 			if err != nil {
 				return err
 			}
+			cfg, err := config.Load()
+			if err != nil {
+				return err
+			}
+			pdfRoot := cfg.PDFRoot
 			ln, err := net.Listen("tcp", addr)
 			if err != nil {
 				return err
@@ -55,7 +61,7 @@ and cached on disk (your user cache directory, bookshelf/covers); pass
 			}
 			srv := &http.Server{
 				Handler: httpapi.Handler(svc, httpapi.Options{
-					Static: web.Static(), Covers: !noCovers, CoverDir: coverDir, Version: Version,
+					Static: web.Static(), Covers: !noCovers, CoverDir: coverDir, PDFRoot: pdfRoot, Version: Version,
 					Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)),
 				}),
 				ReadHeaderTimeout: 5 * time.Second,

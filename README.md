@@ -134,6 +134,12 @@ at it; copies then store paths relative to it (`"file_path": "crypto/vol1.pdf"`)
   falls in, so Claude can read just those pages. Printed pages and sections
   need the copy's `page_offset` and TOC.
 
+The web UI shows the same page matches under the search results ("In the text
+of your PDFs"), and each one opens the PDF in the browser's own viewer at that
+page. `bookshelf serve` streams the file registered on the book's PDF copy
+(`/api/books/{ref}/pdf`, with Range requests); the server only listens on
+127.0.0.1 and never serves any other path.
+
 PDFs without a text layer (scans) are flagged by `index-pages` and stay
 unsearchable until OCRed.
 
