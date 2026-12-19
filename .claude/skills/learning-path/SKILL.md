@@ -28,7 +28,9 @@ deep or how long. Check what they already know from the catalog:
 - `browse` by the relevant topics (subtopics are included) to catch books
   whose TOC uses other words.
 - `related_books` on the strongest candidates: explicit `prerequisite` /
-  `follow_up` relations give the order; topic neighbours suggest companions.
+  `follow_up` relations fix the order where they exist; topic neighbours
+  suggest companions. Relations are kept sparse on purpose, so most of the
+  order comes from each book's `level`, `prerequisites` and TOC.
 - `get_toc` (`max_depth` 1 or 2) only for the books you will actually use.
   Judge level from the book's `level`, `prerequisites` and TOC.
 

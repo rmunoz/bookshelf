@@ -79,9 +79,25 @@ For each book:
 
 ## 3. Relations
 
-Search the catalog (`search` with the book's main subjects) for owned books
-that are clearly prerequisites, follow-ups, companions, alternatives or other
-editions. Propose them; do not add speculative ones.
+Relations are deliberately sparse. Reading order by level is already implied
+by each book's `level`, `topics` and `prerequisites` text (the web graph links
+books through shared topics, and `learning-path` orders steps from those), so
+do not encode "introductory before advanced" as edges. Most books get no
+relation at all.
+
+Search the catalog (`search` with the book's main subjects) and propose a
+relation only when it says something level and topics cannot:
+
+- `prerequisite`: book B assumes the content of *this specific* book A
+  (e.g. volume II referring to volume I), not "any introduction to X".
+- `follow_up`: sequels, numbered volumes, "Part II" of the same work.
+- `new_edition`: two editions of the same book.
+- `alternative`: same material at the same level, read one or the other.
+- `companion`: clear pairings, e.g. a problem book for a text, or one book
+  developing in depth what the other covers in a chapter. Add a `note` saying
+  which chapters.
+
+When in doubt, leave it out.
 
 ## 4. Confirm, then write
 
@@ -93,7 +109,7 @@ ISBN 9783031410253 · mathematics › linear-algebra ★ · introductory
 Copies: physical, pdf (~/Books/axler-ladr-4e.pdf)
 TOC: 9 chapters, 42 sections, pages ✓
 New topics: none
-Relations: prerequisite → "Introductory Functional Analysis" (Kreyszig)
+Relations: —
 Needs review: —
 ```
 
