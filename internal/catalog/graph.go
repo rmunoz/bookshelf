@@ -187,13 +187,13 @@ type GraphNode struct {
 	Kind   string `json:"kind"` // book or topic
 	Label  string `json:"label"`
 	Area   string `json:"area"`
-	Level  Level  `json:"level,omitempty"`   // books
-	Books  int    `json:"books,omitempty"`   // topics: books tagged with it in the graph
-	Center bool   `json:"center,omitzero"`   // the book a neighborhood graph is about
-	Sub    string `json:"sub,omitempty"`     // books: authors
-	Year   int    `json:"year,omitzero"`     // books
-	Slug   string `json:"slug,omitempty"`    // topics
-	Parent string `json:"parent,omitempty"`  // topics: parent slug
+	Level  Level  `json:"level,omitempty"`  // books
+	Books  int    `json:"books,omitempty"`  // topics: books tagged with it in the graph
+	Center bool   `json:"center,omitzero"`  // the book a neighborhood graph is about
+	Sub    string `json:"sub,omitempty"`    // books: authors
+	Year   int    `json:"year,omitzero"`    // books
+	Slug   string `json:"slug,omitempty"`   // topics
+	Parent string `json:"parent,omitempty"` // topics: parent slug
 }
 
 // GraphEdge links two nodes. Kinds: "tagged" (book → topic), "subtopic"
