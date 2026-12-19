@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"text/template"
+	"time"
 )
 
 // Label identifies the LaunchAgent.
@@ -83,6 +84,8 @@ type Manager struct {
 	AgentsDir string // usually ~/Library/LaunchAgents
 	UID       int
 	Run       Runner
+	// RetryDelay is the wait between bootstrap attempts (default 250ms).
+	RetryDelay time.Duration
 }
 
 // New returns a Manager for the current user.
@@ -92,8 +95,9 @@ func New() (*Manager, error) {
 		return nil, err
 	}
 	return &Manager{
-		AgentsDir: filepath.Join(home, "Library", "LaunchAgents"),
-		UID:       os.Getuid(),
+		AgentsDir:  filepath.Join(home, "Library", "LaunchAgents"),
+		UID:        os.Getuid(),
+		RetryDelay: 250 * time.Millisecond,
 		Run: func(ctx context.Context, args ...string) ([]byte, error) {
 			return exec.CommandContext(ctx, "launchctl", args...).CombinedOutput()
 		},
@@ -124,10 +128,20 @@ func (m *Manager) Install(ctx context.Context, s Spec) error {
 	if err := os.WriteFile(m.PlistPath(), plist, 0o644); err != nil {
 		return err
 	}
-	if out, err := m.Run(ctx, "bootstrap", m.domain(), m.PlistPath()); err != nil {
-		return fmt.Errorf("launchctl bootstrap: %w: %s", err, strings.TrimSpace(string(out)))
+	// bootout returns before launchd has finished tearing the old service
+	// down, and an immediate bootstrap then fails with an I/O error: retry.
+	var out []byte
+	for range 20 {
+		if out, err = m.Run(ctx, "bootstrap", m.domain(), m.PlistPath()); err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(m.RetryDelay):
+		}
 	}
-	return nil
+	return fmt.Errorf("launchctl bootstrap: %w: %s", err, strings.TrimSpace(string(out)))
 }
 
 // Uninstall stops the service and removes its definition.
