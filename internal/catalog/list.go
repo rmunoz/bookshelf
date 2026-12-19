@@ -1,0 +1,214 @@
+package catalog
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+	"uuid"
+
+	"github.com/rmunoz/bookshelf/internal/store/dbtype"
+)
+
+// Filter narrows book listings. Zero values mean "any".
+type Filter struct {
+	Area        string `json:"area,omitempty"`
+	Topic       string `json:"topic,omitempty"` // includes subtopics
+	Level       Level  `json:"level,omitempty"`
+	Format      Format `json:"format,omitempty"`
+	NeedsReview bool   `json:"needs_review,omitempty"`
+	Text        string `json:"text,omitempty"` // case-insensitive substring of title, subtitle or author
+}
+
+// ListBooks returns book summaries matching f, sorted by title.
+func (s *Service) ListBooks(ctx context.Context, f Filter) ([]BookSummary, error) {
+	all, err := s.summaries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var topics []string
+	if f.Topic != "" {
+		if topics, err = s.TopicDescendants(ctx, f.Topic); err != nil {
+			return nil, err
+		}
+	}
+	text := strings.ToLower(strings.TrimSpace(f.Text))
+	out := []BookSummary{}
+	for _, b := range all {
+		switch {
+		case f.Area != "" && b.Area != f.Area,
+			f.Level != "" && b.Level != f.Level,
+			f.Format != "" && !slices.Contains(b.Formats, f.Format),
+			f.NeedsReview && !b.NeedsReview,
+			topics != nil && !slices.ContainsFunc(b.Topics, func(t string) bool { return slices.Contains(topics, t) }),
+			text != "" && !matchesText(b, text):
+			continue
+		}
+		out = append(out, b)
+	}
+	return out, nil
+}
+
+func matchesText(b BookSummary, text string) bool {
+	if strings.Contains(strings.ToLower(b.Title+" "+b.Subtitle), text) {
+		return true
+	}
+	return slices.ContainsFunc(b.Authors, func(a string) bool { return strings.Contains(strings.ToLower(a), text) })
+}
+
+// summaries loads every book in compact form. With a few thousand books at
+// most, loading everything and filtering in memory is simpler and fast.
+func (s *Service) summaries(ctx context.Context) ([]BookSummary, error) {
+	books, err := s.st.ListBooks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	areas, err := s.st.ListAreas(ctx)
+	if err != nil {
+		return nil, err
+	}
+	authors, err := s.st.ListAllBookAuthors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	topics, err := s.st.ListAllBookTopics(ctx)
+	if err != nil {
+		return nil, err
+	}
+	copies, err := s.st.ListAllCopies(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tocCounts, err := s.st.CountTocEntries(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	areaSlug := map[dbtype.UUID]string{}
+	for _, a := range areas {
+		areaSlug[a.ID] = a.Slug
+	}
+	byID := make(map[dbtype.UUID]*BookSummary, len(books))
+	out := make([]BookSummary, len(books))
+	for i, b := range books {
+		out[i] = BookSummary{
+			ID: b.ID.UUID, Title: b.Title, Subtitle: b.Subtitle.String, Edition: b.Edition.String,
+			PublishedYear: int(b.PublishedYear.Int64), Area: areaSlug[b.AreaID], Level: Level(b.Level.String),
+			NeedsReview: b.NeedsReview, Authors: []string{}, Topics: []string{}, Formats: []Format{},
+		}
+		byID[b.ID] = &out[i]
+	}
+	for _, a := range authors {
+		if b := byID[a.BookID]; b != nil {
+			b.Authors = append(b.Authors, a.Name)
+		}
+	}
+	for _, t := range topics {
+		if b := byID[t.BookID]; b != nil {
+			b.Topics = append(b.Topics, t.Slug)
+		}
+	}
+	for _, c := range copies {
+		if b := byID[c.BookID]; b != nil && !slices.Contains(b.Formats, Format(c.Format)) {
+			b.Formats = append(b.Formats, Format(c.Format))
+		}
+	}
+	for _, c := range tocCounts {
+		if b := byID[c.BookID]; b != nil {
+			b.TOCEntries = int(c.Entries)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b BookSummary) int {
+		return cmp.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title))
+	})
+	return out, nil
+}
+
+// Summary returns the compact form of one book.
+func (s *Service) Summary(ctx context.Context, id uuid.UUID) (BookSummary, error) {
+	b, err := s.GetBook(ctx, id)
+	if err != nil {
+		return BookSummary{}, err
+	}
+	return SummaryOf(b), nil
+}
+
+// SummaryOf returns the compact form of a full document.
+func SummaryOf(b Book) BookSummary {
+	sum := BookSummary{
+		ID: b.ID, Title: b.Title, Subtitle: b.Subtitle, Edition: b.Edition, PublishedYear: b.PublishedYear,
+		Area: b.Area, Topics: b.Topics, Level: b.Level, NeedsReview: b.NeedsReview,
+		Authors: []string{}, Formats: []Format{},
+	}
+	for _, a := range b.Authors {
+		sum.Authors = append(sum.Authors, a.Name)
+	}
+	for _, c := range b.Copies {
+		if !slices.Contains(sum.Formats, c.Format) {
+			sum.Formats = append(sum.Formats, c.Format)
+		}
+	}
+	var count func([]TOCEntry) int
+	count = func(es []TOCEntry) int {
+		n := len(es)
+		for _, e := range es {
+			n += count(e.Children)
+		}
+		return n
+	}
+	sum.TOCEntries = count(b.TOC)
+	return sum
+}
+
+// Stats is an overview of the catalog.
+type Stats struct {
+	Books         int            `json:"books"`
+	ByArea        map[string]int `json:"by_area"`
+	ByLevel       map[string]int `json:"by_level"`
+	ByFormat      map[string]int `json:"by_format"`
+	WithTOC       int            `json:"with_toc"`
+	NeedsReview   int            `json:"needs_review"`
+	Topics        int            `json:"topics"`
+	UnusedTopics  int            `json:"unused_topics"`
+	WithoutTopics int            `json:"without_topics"`
+}
+
+// Stats computes catalog statistics.
+func (s *Service) Stats(ctx context.Context) (Stats, error) {
+	books, err := s.summaries(ctx)
+	if err != nil {
+		return Stats{}, err
+	}
+	topics, err := s.ListTopics(ctx, "")
+	if err != nil {
+		return Stats{}, err
+	}
+	st := Stats{
+		Books: len(books), ByArea: map[string]int{}, ByLevel: map[string]int{}, ByFormat: map[string]int{},
+		Topics: len(topics),
+	}
+	for _, b := range books {
+		st.ByArea[b.Area]++
+		if b.Level != "" {
+			st.ByLevel[string(b.Level)]++
+		}
+		for _, f := range b.Formats {
+			st.ByFormat[string(f)]++
+		}
+		if b.TOCEntries > 0 {
+			st.WithTOC++
+		}
+		if b.NeedsReview {
+			st.NeedsReview++
+		}
+		if len(b.Topics) == 0 {
+			st.WithoutTopics++
+		}
+	}
+	for _, t := range topics {
+		if t.Books == 0 {
+			st.UnusedTopics++
+		}
+	}
+	return st, nil
+}

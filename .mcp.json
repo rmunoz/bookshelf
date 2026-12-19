@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "bookshelf": {
+      "command": "go",
+      "args": ["run", "./cmd/bookshelf", "mcp", "--write"]
+    }
+  }
+}
