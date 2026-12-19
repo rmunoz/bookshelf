@@ -79,6 +79,7 @@ topics and tables of contents. Run it without arguments to browse the library.`,
 
 	root.AddGroup(
 		&cobra.Group{ID: "books", Title: "Books"},
+		&cobra.Group{ID: "usage", Title: "Reading and notes"},
 		&cobra.Group{ID: "taxonomy", Title: "Taxonomy"},
 		&cobra.Group{ID: "data", Title: "Data"},
 		&cobra.Group{ID: "integrations", Title: "Integrations"},
@@ -90,6 +91,7 @@ topics and tables of contents. Run it without arguments to browse the library.`,
 		}
 	}
 	add("books", newAddCmd(a), newListCmd(a), newShowCmd(a), newSearchCmd(a), newEditCmd(a), newRmCmd(a), newRelateCmd(a), newLookupCmd(a))
+	add("usage", newReadCmd(a), newReadingCmd(a), newNotesCmd(a))
 	add("taxonomy", newAreasCmd(a), newTopicsCmd(a))
 	add("data", newStatsCmd(a), newExportCmd(a), newImportCmd(a), newBackupCmd(a), newReindexCmd(a))
 	add("integrations", newMCPCmd(a), newServeCmd(a))

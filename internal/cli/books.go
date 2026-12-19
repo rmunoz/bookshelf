@@ -150,8 +150,19 @@ func newListCmd(a *app) *cobra.Command {
 	}
 	filterFlags(cmd, &f, &level, &format)
 	cmd.Flags().BoolVar(&f.NeedsReview, "needs-review", false, "only books flagged for review")
+	cmd.Flags().Var((*readingFlag)(&f.Reading), "reading", "latest reading status ("+statusNames()+", or none)")
 	jsonFlag(a, cmd)
 	return cmd
+}
+
+// readingFlag is a reading-status flag value.
+type readingFlag catalog.ReadingStatus
+
+func (r *readingFlag) String() string { return string(*r) }
+func (r *readingFlag) Type() string   { return "status" }
+func (r *readingFlag) Set(v string) error {
+	*r = readingFlag(v)
+	return nil
 }
 
 func filterFlags(cmd *cobra.Command, f *catalog.Filter, level, format *string) {
