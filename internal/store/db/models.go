@@ -80,6 +80,38 @@ type Copy struct {
 	AcquiredOn sql.NullString
 	Notes      sql.NullString
 	CreatedAt  time.Time
+	PageOffset sql.NullInt64
+}
+
+type Embedding struct {
+	ItemID      dbtype.UUID
+	BookID      dbtype.UUID
+	TocEntryID  dbtype.NullUUID
+	Model       string
+	Dims        int64
+	ContentHash string
+	Vector      []byte
+	UpdatedAt   time.Time
+}
+
+type Note struct {
+	ID         dbtype.UUID
+	BookID     dbtype.UUID
+	TocEntryID dbtype.NullUUID
+	Body       string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+type Reading struct {
+	ID         dbtype.UUID
+	BookID     dbtype.UUID
+	Status     string
+	StartedOn  sql.NullString
+	FinishedOn sql.NullString
+	Rating     sql.NullInt64
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 type Series struct {

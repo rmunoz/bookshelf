@@ -16,9 +16,42 @@ import (
 // EnvDB is the environment variable that overrides the database path.
 const EnvDB = "BOOKSHELF_DB"
 
+// EnvEmbedModel overrides the embedding model; "off" disables semantic search.
+const EnvEmbedModel = "BOOKSHELF_EMBED_MODEL"
+
 // File is the content of config.toml.
 type File struct {
 	DBPath string `toml:"db_path"`
+	// EmbedModel is the Ollama embedding model for semantic search
+	// (default nomic-embed-text); "off" disables it.
+	EmbedModel string `toml:"embed_model"`
+	// PDFRoot is where PDF copies live; relative file paths are resolved
+	// against it.
+	PDFRoot string `toml:"pdf_root"`
+}
+
+// Load reads config.toml; a missing file is an empty configuration.
+func Load() (File, error) {
+	var f File
+	dir, err := Dir()
+	if err != nil {
+		return f, err
+	}
+	_, err = toml.DecodeFile(filepath.Join(dir, "config.toml"), &f)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return f, fmt.Errorf("read config: %w", err)
+	}
+	return f, nil
+}
+
+// EmbedModel resolves the embedding model: BOOKSHELF_EMBED_MODEL, then
+// embed_model in config.toml, then "" (the default model).
+func EmbedModel() (string, error) {
+	if env := os.Getenv(EnvEmbedModel); env != "" {
+		return env, nil
+	}
+	f, err := Load()
+	return f.EmbedModel, err
 }
 
 // Dir returns the configuration directory ($XDG_CONFIG_HOME/bookshelf).
@@ -54,17 +87,12 @@ func DBPath(flag string) (string, error) {
 	if env := os.Getenv(EnvDB); env != "" {
 		return ExpandHome(env)
 	}
-	dir, err := Dir()
+	f, err := Load()
 	if err != nil {
 		return "", err
 	}
-	var f File
-	_, err = toml.DecodeFile(filepath.Join(dir, "config.toml"), &f)
-	switch {
-	case err == nil && f.DBPath != "":
+	if f.DBPath != "" {
 		return ExpandHome(f.DBPath)
-	case err != nil && !errors.Is(err, fs.ErrNotExist):
-		return "", fmt.Errorf("read config: %w", err)
 	}
 	return DefaultDBPath()
 }

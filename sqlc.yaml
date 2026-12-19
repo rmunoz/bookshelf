@@ -1,7 +1,11 @@
 version: "2"
 sql:
   - engine: sqlite
-    schema: internal/store/migrations/00001_catalog.sql
+    schema:
+      - internal/store/migrations/00001_catalog.sql
+      - internal/store/migrations/00004_usage.sql
+      - internal/store/migrations/00005_embeddings.sql
+      - internal/store/migrations/00006_copy_page_offset.sql
     queries: internal/store/queries
     gen:
       go:
@@ -17,6 +21,10 @@ sql:
           - column: "books.series_id"
             go_type: "github.com/rmunoz/bookshelf/internal/store/dbtype.NullUUID"
           - column: "toc_entries.parent_id"
+            go_type: "github.com/rmunoz/bookshelf/internal/store/dbtype.NullUUID"
+          - column: "embeddings.toc_entry_id"
+            go_type: "github.com/rmunoz/bookshelf/internal/store/dbtype.NullUUID"
+          - column: "notes.toc_entry_id"
             go_type: "github.com/rmunoz/bookshelf/internal/store/dbtype.NullUUID"
           - column: "*.*_id"
             go_type: "github.com/rmunoz/bookshelf/internal/store/dbtype.UUID"
