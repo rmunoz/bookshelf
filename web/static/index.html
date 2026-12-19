@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>bookshelf</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='5' y='6' width='5' height='20' rx='1' fill='%233b6ea5'/><rect x='12' y='4' width='5' height='22' rx='1' fill='%23b5703a'/><rect x='19' y='8' width='5' height='18' rx='1' transform='rotate(-12 21 17)' fill='%232f8f6b'/></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#/">bookshelf</a>
+    <nav>
+      <a href="#/" data-nav="library">Library</a>
+      <a href="#/graph" data-nav="graph">Graph</a>
+    </nav>
+    <form class="search" id="search-form" role="search">
+      <input id="search-input" type="search" placeholder="Search titles, authors, chapters…" autocomplete="off" aria-label="Search">
+    </form>
+  </header>
+  <main id="app" aria-live="polite"></main>
+  <div id="tooltip" class="tooltip" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

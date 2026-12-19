@@ -131,3 +131,6 @@ SELECT r.from_book_id AS book_id, r.kind, r.note, b.title
 FROM book_relations r JOIN books b ON b.id = r.from_book_id
 WHERE r.to_book_id = ?
 ORDER BY r.kind, b.title;
+
+-- name: ListAllRelations :many
+SELECT from_book_id, to_book_id, kind, note FROM book_relations ORDER BY from_book_id, kind;

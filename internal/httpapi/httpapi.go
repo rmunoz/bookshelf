@@ -1,0 +1,234 @@
+// Package httpapi serves a read-only JSON API over the catalog and the
+// embedded web UI (DESIGN.md §11). It never writes to the catalog.
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/rmunoz/bookshelf/internal/catalog"
+)
+
+// Options configures the server.
+type Options struct {
+	// Static is the web UI to serve at /. Nil serves only the API.
+	Static fs.FS
+	// Covers lets the UI load cover images from Open Library by ISBN.
+	Covers  bool
+	Version string
+	Logger  *slog.Logger
+}
+
+// Handler returns the HTTP handler: the API under /api/ and the UI at /.
+func Handler(svc *catalog.Service, o Options) http.Handler {
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	h := &handler{svc: svc, opts: o}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/config", h.config)
+	mux.HandleFunc("GET /api/stats", h.stats)
+	mux.HandleFunc("GET /api/taxonomy", h.taxonomy)
+	mux.HandleFunc("GET /api/books", h.books)
+	mux.HandleFunc("GET /api/books/{ref}", h.book)
+	mux.HandleFunc("GET /api/books/{ref}/related", h.related)
+	mux.HandleFunc("GET /api/search", h.search)
+	mux.HandleFunc("GET /api/graph", h.graph)
+	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) {
+		h.fail(w, r, http.StatusNotFound, errors.New("no such endpoint"))
+	})
+	if o.Static != nil {
+		mux.Handle("GET /", http.FileServerFS(o.Static))
+	}
+	return securityHeaders(mux)
+}
+
+type handler struct {
+	svc  *catalog.Service
+	opts Options
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (h *handler) reply(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		h.opts.Logger.Error("encode response", "err", err)
+	}
+}
+
+func (h *handler) fail(w http.ResponseWriter, r *http.Request, code int, err error) {
+	if code >= 500 {
+		h.opts.Logger.Error("request failed", "path", r.URL.Path, "err", err)
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+}
+
+func (h *handler) failFor(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, catalog.ErrNotFound) {
+		h.fail(w, r, http.StatusNotFound, err)
+		return
+	}
+	h.fail(w, r, http.StatusInternalServerError, err)
+}
+
+func (h *handler) config(w http.ResponseWriter, _ *http.Request) {
+	h.reply(w, map[string]any{
+		"version":        h.opts.Version,
+		"covers":         h.opts.Covers,
+		"levels":         catalog.Levels,
+		"formats":        catalog.Formats,
+		"relation_kinds": catalog.RelationKinds,
+	})
+}
+
+func (h *handler) stats(w http.ResponseWriter, r *http.Request) {
+	st, err := h.svc.Stats(r.Context())
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, st)
+}
+
+func (h *handler) taxonomy(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	areas, err := h.svc.ListAreas(ctx)
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	tree, err := h.svc.TopicTree(ctx, "")
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, map[string]any{"areas": areas, "topics": nonNil(tree)})
+}
+
+func filterFrom(r *http.Request) catalog.Filter {
+	q := r.URL.Query()
+	return catalog.Filter{
+		Area:        q.Get("area"),
+		Topic:       q.Get("topic"),
+		Level:       catalog.Level(q.Get("level")),
+		Format:      catalog.Format(q.Get("format")),
+		NeedsReview: q.Get("needs_review") == "true",
+		Text:        q.Get("text"),
+	}
+}
+
+func (h *handler) books(w http.ResponseWriter, r *http.Request) {
+	books, err := h.svc.ListBooks(r.Context(), filterFrom(r))
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, map[string]any{"count": len(books), "books": books})
+}
+
+func (h *handler) book(w http.ResponseWriter, r *http.Request) {
+	b, err := h.svc.FindBook(r.Context(), r.PathValue("ref"))
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, publicBook(b))
+}
+
+// publicBook hides local file paths: the UI only needs to know a PDF exists.
+func publicBook(b catalog.Book) catalog.Book {
+	copies := make([]catalog.Copy, len(b.Copies))
+	for i, c := range b.Copies {
+		c.FilePath = ""
+		copies[i] = c
+	}
+	b.Copies = copies
+	return b
+}
+
+func (h *handler) related(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	b, err := h.svc.FindBook(ctx, r.PathValue("ref"))
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	rel, err := h.svc.RelatedBooks(ctx, b.ID, intParam(r, "limit", 12))
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, map[string]any{"related": rel})
+}
+
+func (h *handler) search(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	query := strings.TrimSpace(q.Get("q"))
+	if query == "" {
+		h.fail(w, r, http.StatusBadRequest, errors.New("missing q"))
+		return
+	}
+	res, err := h.svc.Search(r.Context(), catalog.SearchOptions{
+		Query: query, Filter: filterFrom(r), Limit: intParam(r, "limit", 30), EntriesPerBook: intParam(r, "entries", 5),
+	})
+	if err != nil {
+		h.fail(w, r, http.StatusBadRequest, err)
+		return
+	}
+	h.reply(w, map[string]any{"count": len(res), "results": res})
+}
+
+func (h *handler) graph(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	q := r.URL.Query()
+	o := catalog.GraphOptions{
+		Area: q.Get("area"), Topic: q.Get("topic"), Mode: q.Get("mode"),
+		Neighbors: intParam(r, "neighbors", 15),
+	}
+	if v, err := strconv.ParseFloat(q.Get("min_similarity"), 64); err == nil {
+		o.MinSimilarity = v
+	}
+	if ref := q.Get("book"); ref != "" {
+		b, err := h.svc.FindBook(ctx, ref)
+		if err != nil {
+			h.failFor(w, r, err)
+			return
+		}
+		o.Book = b.ID
+	}
+	g, err := h.svc.Graph(ctx, o)
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, g)
+}
+
+func intParam(r *http.Request, name string, def int) int {
+	if n, err := strconv.Atoi(r.URL.Query().Get(name)); err == nil && n > 0 {
+		return min(n, 500)
+	}
+	return def
+}
+
+func nonNil[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}

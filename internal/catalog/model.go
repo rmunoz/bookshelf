@@ -134,6 +134,7 @@ type BookSummary struct {
 	Edition       string    `json:"edition,omitempty"`
 	Authors       []string  `json:"authors"`
 	PublishedYear int       `json:"published_year,omitzero"`
+	ISBN13        string    `json:"isbn13,omitempty"`
 	Area          string    `json:"area"`
 	Topics        []string  `json:"topics"`
 	Level         Level     `json:"level,omitempty"`

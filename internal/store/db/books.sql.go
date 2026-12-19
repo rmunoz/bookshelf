@@ -605,6 +605,45 @@ func (q *Queries) ListAllCopies(ctx context.Context) ([]Copy, error) {
 	return items, nil
 }
 
+const listAllRelations = `-- name: ListAllRelations :many
+SELECT from_book_id, to_book_id, kind, note FROM book_relations ORDER BY from_book_id, kind
+`
+
+type ListAllRelationsRow struct {
+	FromBookID dbtype.UUID
+	ToBookID   dbtype.UUID
+	Kind       string
+	Note       sql.NullString
+}
+
+func (q *Queries) ListAllRelations(ctx context.Context) ([]ListAllRelationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAllRelations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAllRelationsRow{}
+	for rows.Next() {
+		var i ListAllRelationsRow
+		if err := rows.Scan(
+			&i.FromBookID,
+			&i.ToBookID,
+			&i.Kind,
+			&i.Note,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listBookAuthors = `-- name: ListBookAuthors :many
 SELECT ba.book_id, ba.role, ba.position, a.name, a.sort_name
 FROM book_authors ba JOIN authors a ON a.id = ba.author_id
