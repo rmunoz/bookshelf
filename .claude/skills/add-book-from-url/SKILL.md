@@ -41,6 +41,17 @@ For each book:
      pages come last. Word spaces are often lost and symbols (σ, μ, ×) come
      out as control characters: restore them, keep printed typos, and put
      any guess in `review_notes`.
+   - Cambridge (`cambridge.org/highereducation/books/…` or `/core/books/…`):
+     the "Contents" tab lists chapters with page ranges only; the printed
+     contents pages need an account. The free front matter, with the full
+     contents, is at
+     `https://assets.cambridge.org/<ISBN-13 digits 1–8>/<digits 9–13>/frontmatter/<ISBN-13>_frontmatter.pdf`
+     (e.g. `97805218/65715/frontmatter/9780521865715_frontmatter.pdf`). It is
+     a download: ask first (a link the user sends counts). `curl` gets it
+     directly; `pdf-text.js` misreads its fonts, so read it with
+     [`../add-book-from-pdf/pdf-text.swift`](../add-book-from-pdf/pdf-text.swift).
+     Two-column layout can move page numbers after a run of titles; pair
+     them in order and check against the chapter page ranges.
    - O'Reilly/Manning: the TOC is on the page (chapters and sections).
    - Store pages rarely have a TOC: say so and offer `add-book-from-pdf`.
 2. **`lookup_isbn`** to fill gaps (it may also return a TOC from Open Library).
