@@ -1,19 +1,59 @@
 # bookshelf
 
-A catalog of the books you own — physical and digital — with their tables of
-contents, built to be read by Claude. Claude helps you add books (from a
-publisher link, an ISBN or a PDF) and can consult the catalog from any
-session through MCP, so it can point you to the chapters you already own and
-build learning paths from them.
+A personal catalog of the books you own — physical and digital — built to be
+read by Claude as much as by you. Every book keeps its metadata, topics and
+full table of contents, so Claude can tell you *which chapters you already
+own* for whatever you want to learn, and you can add a new book by pasting a
+link.
 
-See [DESIGN.md](DESIGN.md) for the full design.
+Go CLI/TUI, web UI and MCP server over one SQLite file. Everything runs
+locally. See [DESIGN.md](DESIGN.md) for the design.
+
+## What it does
+
+- **Catalog with real tables of contents.** Books (one per edition) with
+  authors, series, ISBNs, an area, hierarchical topics (one primary), a level
+  (introductory → reference), prerequisites, and a TOC nested down to sections
+  with page numbers. Each book can have several copies: physical, PDF, EPUB.
+- **Near-zero manual entry.** In a Claude Code session in this repository,
+  paste a publisher link, an ISBN, a PDF or a photo of a shelf; skills extract
+  the metadata and TOC, classify the book against your existing topics, show a
+  summary and write it only after you confirm. Springer and Cambridge front
+  matter (the only source of section-level TOCs) is read for you.
+- **Search that understands what you mean.** Full-text search over titles,
+  authors, topics and every TOC entry, combined with semantic search through
+  local [Ollama](https://ollama.com) embeddings, so "how do I think about
+  curvature of a surface" finds the right chapters. Hits come back compact; you
+  drill down to metadata and TOC only for the books that matter.
+- **Available in every Claude session.** Registered as an MCP server, the
+  catalog lets Claude mention relevant books ("you own X; chapter 4 covers
+  this") whenever a technical topic comes up, without loading the library into
+  context.
+- **Learning paths from what you own.** Chapter-level study plans ordered by
+  prerequisites, aware of what you have already read, with the gaps no owned
+  book covers called out.
+- **Open the right pages of a PDF.** Claude maps a chapter or section to page
+  numbers in your PDF copy and reads just those pages.
+- **Reading log and notes.** Mark books as want, reading, finished, abandoned
+  or reference, with dates and ratings, and attach notes to a book or to one of
+  its chapters. Usage is stored apart from the catalog and never modifies it.
+- **Curation.** A retagging skill merges near-duplicate topics, splits
+  overloaded ones, fixes parents and levels, and clears review flags. Book
+  relations (prerequisite, follow-up, companion, alternative, new edition) are
+  kept deliberately sparse.
+- **Three ways to browse.** A terminal UI, a read-only web UI (library with
+  covers and filters, book pages, a graph of books joined by topics or by
+  similarity, search, reading log) and a CLI where every read command takes
+  `--json`.
+- **Yours to keep.** A single SQLite file with consistent backups and a
+  diff-friendly JSON export/import.
 
 ## Install
 
 Requires Go 1.27+.
 
 ```sh
-go install ./cmd/bookshelf     # or: make install (also restarts the background web UI)
+go install ./cmd/bookshelf     # or: make install (tests, installs and restarts the web UI service)
 ```
 
 The database lives at `~/.local/share/bookshelf/bookshelf.db` by default.
@@ -24,45 +64,53 @@ Override it with `--db`, `BOOKSHELF_DB`, or `db_path` in
 
 ```sh
 bookshelf                        # browse the library (TUI)
-bookshelf search hilbert space   # search titles and tables of contents (words + meaning)
+bookshelf search hilbert space   # titles, authors, topics and TOCs (words + meaning)
 bookshelf list --area mathematics --level introductory
 bookshelf show 9783031410253 --toc
 bookshelf add --isbn 9783031410253   # form pre-filled from Open Library / Google Books
+bookshelf edit 258b4b1d          # edit a book document in $EDITOR
+bookshelf relate 258b4b1d companion 4f2c91aa
 bookshelf topics                 # topic tree with book counts
-bookshelf serve --open           # web UI: library, book pages, topic graph
 bookshelf read 258b4b1d          # log that you are reading it (want, finished…)
+bookshelf reading                # your reading log
 bookshelf notes add 258b4b1d --entry 4.11 "Giry monad: see also Panangaden"
 bookshelf pdf 258b4b1d 4.11      # where that section is in your PDF copy
+bookshelf stats                  # catalog statistics
+bookshelf serve --open           # web UI
 bookshelf backup                 # snapshot next to the database
-bookshelf export -o bookshelf.json
+bookshelf export -o bookshelf.json   # and `bookshelf import` to restore
 ```
 
-Every read command accepts `--json`. Run `bookshelf --help` for everything.
+Books are referenced by full ID, short ID (last 8 characters) or ISBN. Run
+`bookshelf --help` for everything.
 
 ### Web UI
 
 `bookshelf serve --open` starts a read-only web UI on http://127.0.0.1:7878:
-the library with covers and filters, a page per book (TOC, notes, related
-books and a graph of its connections), the whole library as a graph of books
-joined by their topics or by topic similarity, and your reading log. Covers
-are downloaded once from Open Library and cached locally; `--no-covers` keeps
-everything offline.
+the library with covers and filters (area, topic, level, format), a page per
+book (TOC, notes, related books and a graph of its connections), search, the
+whole library as a graph of books joined by their topics or by topic
+similarity, and your reading log. Covers are downloaded once from Open Library
+and cached locally; `--no-covers` keeps everything offline.
 
-To keep the web UI always available on macOS, `bookshelf service install` runs
-it as a LaunchAgent (starts at login, restarts if it dies; log in
+To keep it always available on macOS, `bookshelf service install` runs it as a
+LaunchAgent (starts at login, restarts if it dies; log in
 `~/Library/Logs/bookshelf/serve.log`). `make install` builds with the version
 from the latest git tag, installs the binary and restarts the service, so each
 new version is one command. `bookshelf service status|uninstall` manage it.
 
 ### Semantic search
 
-Search matches words by default. To also match by meaning, install
-[Ollama](https://ollama.com), then:
+Search matches words by default. To also match by meaning, install Ollama,
+then:
 
 ```sh
 ollama pull nomic-embed-text
-bookshelf embed                  # run again after adding books; only changes are embedded
+bookshelf embed                  # only new or changed items are embedded
 ```
+
+Run `bookshelf embed` again after adding books (the intake and retagging
+skills do it for you). Without Ollama, text search keeps working.
 
 ### Configuration
 
@@ -78,12 +126,23 @@ pdf_root    = "~/Books"            # relative PDF paths are resolved against it
 
 **Adding books.** Open Claude Code in this repository. The project's
 `.mcp.json` starts the MCP server in write mode, and the skills in
-`.claude/skills/` take over when you paste a link, an ISBN or a PDF:
+`.claude/skills/` take over when you share something to catalog:
+
+| Skill | You give it |
+|---|---|
+| `add-book-from-url` | A publisher or store link, or a bare ISBN |
+| `add-book-from-pdf` | A PDF of the book, or just its front matter / contents pages |
+| `add-book-from-photo` | A cover, copyright page or a shelf of spines |
 
 > Add this one: https://link.springer.com/book/10.1007/978-3-031-41026-0
 
-Claude extracts the metadata and TOC, classifies the book against your
-topics, shows a summary and writes it once you confirm.
+Claude extracts the metadata and TOC, checks for duplicates, classifies the
+book against your topics, shows a summary and writes it once you confirm.
+Intake assumes a physical copy unless you say otherwise.
+
+**Curating and studying.** `retag-library` reviews the taxonomy and book
+classification. `learning-path` builds a chapter-level study plan from your
+books, and works in any session where the MCP server is registered.
 
 **Everywhere else.** Register the server read-only for all your sessions:
 
@@ -91,11 +150,12 @@ topics, shows a summary and writes it once you confirm.
 claude mcp add --scope user bookshelf -- bookshelf mcp
 ```
 
-Claude then searches your library when a topic comes up, plans learning
-paths at chapter level from the books you own (`learning-path` skill), opens
-just the pages of a chapter in your PDFs, and records what you read and your
-notes when you ask. In this repository, `retag-library` reviews the topics
-and `add-book-from-photo` catalogues a shelf from a photo.
+Read tools: `search`, `get_book`, `get_toc`, `browse`, `list_taxonomy`,
+`related_books`, `locate_in_pdf`, `reading_log`, `get_notes`. Usage tools
+`log_reading` and `add_note` record what you read and think, only when you ask.
+Write tools — `lookup_isbn`, `add_book`, `update_book`, `manage_topics`,
+`relate_books` — need `bookshelf mcp --write`, which this repository's
+`.mcp.json` enables.
 
 ## Develop
 
@@ -104,6 +164,10 @@ go test ./...
 go tool sqlc generate   # after changing internal/store/queries or migrations
 BOOKSHELF_DB=/tmp/scratch.db go run ./cmd/bookshelf …   # never test on the real catalog
 ```
+
+Layering: `cli`, `tui`, `httpapi` and `mcpserver` go through `catalog`, never
+`store` directly. The web UI in `web/static` is embedded in
+the binary: after editing it, reinstall and restart `bookshelf serve`.
 
 ## License
 
