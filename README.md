@@ -104,3 +104,7 @@ go test ./...
 go tool sqlc generate   # after changing internal/store/queries or migrations
 BOOKSHELF_DB=/tmp/scratch.db go run ./cmd/bookshelf …   # never test on the real catalog
 ```
+
+## License
+
+[MIT](LICENSE)
