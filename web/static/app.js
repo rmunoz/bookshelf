@@ -3,6 +3,7 @@
 //   #/book/<id>              book page
 //   #/graph                  library graph (?area=&topic=&mode=topics|books)
 //   #/search?q=              full-text search
+//   #/reading                reading log and recent notes
 import { renderGraph, legend, RELATION_KINDS } from "./graph.js";
 
 const app = document.getElementById("app");
@@ -45,6 +46,14 @@ const areaName = (slug) => state.areas.get(slug)?.name ?? slug;
 const topicName = (slug) => state.topics.get(slug)?.name ?? slug;
 const areaColor = (slug) => `var(--area-${slug}, var(--area-nonfiction))`;
 const relLabel = (k) => k.replace("_", "-");
+const READING = { want: "☆ want to read", reading: "◐ reading", finished: "✓ finished", abandoned: "✕ abandoned", reference: "⌕ reference" };
+const stars = (n) => (n ? "★".repeat(n) + "☆".repeat(5 - n) : "");
+function readingDates(r) {
+  if (r.started_on && r.finished_on) return `${r.started_on} → ${r.finished_on}`;
+  if (r.started_on) return `since ${r.started_on}`;
+  return r.finished_on || "";
+}
+const fmtDate = (iso) => new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 
 function topicPath(slug) {
   const out = [];
@@ -83,7 +92,7 @@ function card(b, extra = raw("")) {
     ${cover(b)}
     <div class="title">${b.title}</div>
     <div class="authors">${b.authors.join(", ")}</div>
-    <div class="row">${b.published_year || ""}${b.level ? html` <span class="badge">${b.level}</span>` : ""}${b.needs_review ? html` <span class="flag" title="Needs review">⚑</span>` : ""}</div>
+    <div class="row">${b.published_year || ""}${b.level ? html` <span class="badge">${b.level}</span>` : ""}${b.reading ? html` <span class="badge reading-${b.reading}">${READING[b.reading]}</span>` : ""}${b.notes ? html` <span title="${plural(b.notes, "note")}">✎ ${b.notes}</span>` : ""}${b.needs_review ? html` <span class="flag" title="Needs review">⚑</span>` : ""}</div>
     ${extra}
   </a>`;
 }
@@ -110,6 +119,7 @@ function sidebar(f) {
     ${byArea.map(([a, ts]) => html`<h3>${f.area ? "Topics" : areaName(a)}</h3><div class="side-list">${tree(ts)}</div>`)}
     <h3>Level</h3>${chips("level", state.config.levels)}
     <h3>Format</h3>${chips("format", state.config.formats)}
+    <h3>Reading</h3>${chips("reading", [...state.config.reading, "none"])}
   </aside>`;
 }
 
@@ -117,6 +127,7 @@ async function libraryView(params) {
   const f = {
     area: params.get("area") || "", topic: params.get("topic") || "",
     level: params.get("level") || "", format: params.get("format") || "",
+    reading: params.get("reading") || "",
   };
   const { books } = await api(`books${query(f)}`);
   const topic = f.topic ? state.topics.get(f.topic) : null;
@@ -141,12 +152,13 @@ async function libraryView(params) {
 
 // ---------- book
 
-function tocList(entries, depth = 0) {
+function tocList(entries, depth = 0, noted = new Set()) {
   return html`<ul>${entries.map((e) => {
     const kind = e.kind || (depth === 0 ? "chapter" : "section");
-    const row = (cls) => html`<div class="entry ${cls}"><span class="label">${e.label || ""}</span><span>${e.title}</span><span class="page">${e.page_start || ""}</span></div>`;
+    const mark = noted.has(e.id) ? html` <button class="note-mark" data-note="${e.id}" title="You have notes here">✎</button>` : "";
+    const row = (cls) => html`<div class="entry ${cls}" id="toc-${e.id}"><span class="label">${e.label || ""}</span><span>${e.title}${mark}</span><span class="page">${e.page_start || ""}</span></div>`;
     if (e.children?.length) {
-      return html`<li class="k-${kind}"><details ${raw(depth === 0 ? "" : "")}><summary>${row("")}</summary>${tocList(e.children, depth + 1)}</details></li>`;
+      return html`<li class="k-${kind}"><details ${raw(depth === 0 ? "" : "")}><summary>${row("")}</summary>${tocList(e.children, depth + 1, noted)}</details></li>`;
     }
     return html`<li class="k-${kind}">${row("leaf")}</li>`;
   })}</ul>`;
@@ -160,7 +172,10 @@ function relationChip(r) {
 }
 
 async function bookView(id) {
-  const [b, { related }] = await Promise.all([api(`books/${encodeURIComponent(id)}`), api(`books/${encodeURIComponent(id)}/related`)]);
+  const ref = encodeURIComponent(id);
+  const [b, { related }, usage] = await Promise.all([api(`books/${ref}`), api(`books/${ref}/related`), api(`books/${ref}/usage`)]);
+  const latest = usage.readings[0];
+  const notedEntries = new Set(usage.notes.map((n) => n.entry_id).filter(Boolean));
   document.title = `${b.title} · bookshelf`;
   const authors = b.authors.map((a) => (a.role && a.role !== "author" ? `${a.name} (${a.role})` : a.name)).join(", ");
   const facts = [
@@ -183,6 +198,7 @@ async function bookView(id) {
       ${b.subtitle ? html`<div class="subtitle">${b.subtitle}</div>` : ""}
       <div class="byline">${authors}</div>
       <div class="chips">${topics}${b.level ? html`<span class="badge">${b.level}</span>` : ""}${b.needs_review ? html`<span class="chip flag" title="${(b.review_notes || []).join("\n")}">⚑ needs review</span>` : ""}</div>
+      ${latest ? html`<p class="reading-line"><span class="badge reading-${latest.status}">${READING[latest.status]}</span> ${readingDates(latest)} <span class="stars">${stars(latest.rating)}</span>${usage.readings.length > 1 ? html` <span class="muted">· read ${usage.readings.filter((r) => r.status === "finished").length}×</span>` : ""}</p>` : ""}
       ${b.description ? html`<p class="prose">${b.description}</p>` : ""}
       ${b.prerequisites ? html`<p class="prose muted"><strong>Prerequisites.</strong> ${b.prerequisites}</p>` : ""}
 
@@ -193,6 +209,11 @@ async function bookView(id) {
         <div class="panel graph-box small" id="ego"></div>
         <div id="ego-legend"></div>
       </section>
+
+      ${usage.notes.length ? html`<section class="section">
+        <h2>Your notes <span class="muted" style="font-size:14px;font-family:var(--sans);font-weight:400">${plural(usage.notes.length, "note")}</span></h2>
+        <div class="notes">${usage.notes.map(noteCard)}</div>
+      </section>` : ""}
 
       <section class="section">
         <h2>Related books</h2>
@@ -206,11 +227,15 @@ async function bookView(id) {
       ${b.toc?.length ? html`<section class="section">
         <h2>Contents <span class="muted" style="font-size:14px;font-family:var(--sans);font-weight:400">${plural(tocCount(b.toc), "entry").replace("entrys", "entries")}</span>
           <span class="actions"><button class="btn" id="toc-toggle">Expand all</button></span></h2>
-        <div class="panel toc">${tocList(b.toc)}</div>
+        <div class="panel toc">${tocList(b.toc, 0, notedEntries)}</div>
       </section>` : ""}
     </div>
   </article>`);
 
+  app.querySelectorAll(".note-mark").forEach((m) => m.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    document.getElementById(`note-${m.dataset.note}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }));
   const toggle = document.getElementById("toc-toggle");
   toggle?.addEventListener("click", () => {
     const all = app.querySelectorAll(".toc details");
@@ -239,6 +264,32 @@ async function bookView(id) {
 
 function openNode(n) {
   location.hash = n.kind === "book" ? `#/book/${n.id}` : `#/${query({ topic: n.slug })}`;
+}
+
+function noteCard(n, withBook = false) {
+  const where = [withBook ? html`<a href="#/book/${n.book_id}">${n.book_title}</a>` : "", n.entry_title ? html`<span>${[n.entry_label, n.entry_title].filter(Boolean).join(" ")}</span>` : ""].filter(Boolean);
+  return html`<div class="panel note" id="${n.entry_id ? `note-${n.entry_id}` : ""}">
+    <div class="note-head">${where.length ? html`<span class="where">${where.map((w, i) => html`${i ? " › " : ""}${w}`)}</span>` : ""}<span class="muted">${fmtDate(n.created_at)}</span></div>
+    <div class="note-body">${n.body}</div>
+  </div>`;
+}
+
+async function readingView() {
+  const [{ log }, { notes }] = await Promise.all([api("reading"), api("notes?limit=20")]);
+  const col = (status, title, empty) => {
+    const items = log.filter((it) => it.reading.status === status);
+    return html`<section class="col"><h2>${title} <span class="muted">${items.length || ""}</span></h2>
+      ${items.length ? html`<div class="shelf">${items.map((it) => card(it.book, html`<div class="row">${readingDates(it.reading)} <span class="stars">${stars(it.reading.rating)}</span></div>`))}</div>` : html`<p class="muted">${empty}</p>`}
+    </section>`;
+  };
+  show(html`<div class="page-head"><h1>Reading</h1><span class="muted">kept apart from the catalog</span></div>
+    ${col("reading", "Reading now", "Nothing in progress. Log a book with: bookshelf read <book>")}
+    ${col("want", "Up next", "Nothing queued: bookshelf read <book> want")}
+    ${col("finished", "Finished", "Nothing finished yet.")}
+    ${log.some((it) => ["abandoned", "reference"].includes(it.reading.status)) ? html`${col("reference", "For reference", "")}${col("abandoned", "Set aside", "")}` : ""}
+    <section class="col"><h2>Recent notes</h2>
+      ${notes.length ? html`<div class="notes">${notes.map((n) => noteCard(n, true))}</div>` : html`<p class="muted">No notes yet: bookshelf notes add <book> [--entry 3.2] <text></p>`}
+    </section>`);
 }
 
 // ---------- graph
@@ -326,7 +377,7 @@ async function route() {
   const params = new URLSearchParams(qs || "");
   const parts = (path || "/").split("/").filter(Boolean);
   document.querySelectorAll("[data-nav]").forEach((a) =>
-    a.classList.toggle("active", a.dataset.nav === (parts[0] === "graph" ? "graph" : parts[0] ? "" : "library")));
+    a.classList.toggle("active", a.dataset.nav === (["graph", "reading"].includes(parts[0]) ? parts[0] : parts[0] ? "" : "library")));
   try {
     if (!state.taxonomy) await loadTaxonomy();
     switch (parts[0]) {
@@ -334,6 +385,7 @@ async function route() {
       case "book": return await bookView(decodeURIComponent(parts[1] || ""));
       case "graph": return await graphView(params);
       case "search": return await searchView(params);
+      case "reading": return await readingView();
       default: show(html`<div class="empty">Page not found.</div>`);
     }
   } catch (err) {

@@ -141,6 +141,9 @@ type BookSummary struct {
 	Formats       []Format  `json:"formats"`
 	TOCEntries    int       `json:"toc_entries"`
 	NeedsReview   bool      `json:"needs_review,omitzero"`
+	// Usage, from the user's reading log (not part of the catalog).
+	Reading ReadingStatus `json:"reading,omitempty"` // status of the latest reading
+	Notes   int           `json:"notes,omitzero"`
 }
 
 // Area is a top-level field of knowledge. The set is small and closed.

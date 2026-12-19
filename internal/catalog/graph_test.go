@@ -139,3 +139,76 @@ func mapsEqual(a, b map[string]int) bool {
 	}
 	return true
 }
+
+func TestReadingsAndNotes(t *testing.T) {
+	ctx := t.Context()
+	s := newService(t)
+	seedTopics(t, s)
+	ax := add(t, s, axler())
+	kr := add(t, s, kreyszig())
+
+	step := func(id uuid.UUID, ch catalog.ReadingChange) catalog.Reading {
+		t.Helper()
+		r, err := s.SetReading(ctx, id, ch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	step(ax, catalog.ReadingChange{Status: catalog.ReadingWant, Date: "2026-10-01"})
+	r := step(ax, catalog.ReadingChange{Status: catalog.ReadingNow, Date: "2026-11-02"})
+	r2 := step(ax, catalog.ReadingChange{Status: catalog.ReadingFinished, Date: "2026-12-03", Rating: 5})
+	if r2.ID != r.ID || r2.StartedOn != "2026-11-02" || r2.FinishedOn != "2026-12-03" || r2.Rating != 5 {
+		t.Fatalf("finished reading = %+v (started as %+v)", r2, r)
+	}
+	// A new "reading" after finishing is a re-read.
+	r3 := step(ax, catalog.ReadingChange{Status: catalog.ReadingNow, Date: "2027-01"})
+	if r3.ID == r2.ID || r3.StartedOn != "2027-01" || r3.Rating != 0 {
+		t.Fatalf("re-read = %+v", r3)
+	}
+	if rs, _ := s.Readings(ctx, ax); len(rs) != 2 {
+		t.Fatalf("readings = %+v", rs)
+	}
+	if _, err := s.SetReading(ctx, ax, catalog.ReadingChange{Status: "skimmed"}); err == nil {
+		t.Error("bad status accepted")
+	}
+	if _, err := s.SetReading(ctx, ax, catalog.ReadingChange{Status: catalog.ReadingNow, Date: "12/2026"}); err == nil {
+		t.Error("bad date accepted")
+	}
+
+	reading, err := s.ListBooks(ctx, catalog.Filter{Reading: catalog.ReadingNow})
+	if err != nil || len(reading) != 1 || reading[0].ID != ax {
+		t.Fatalf("reading filter = %+v %v", reading, err)
+	}
+	if none, _ := s.ListBooks(ctx, catalog.Filter{Reading: "none"}); len(none) != 1 || none[0].ID != kr {
+		t.Fatalf("none filter = %+v", none)
+	}
+
+	n, err := s.AddNote(ctx, ax, "6B", "Orthonormal bases make adjoints easy.")
+	if err != nil || n.EntryTitle != "Orthonormal Bases" {
+		t.Fatalf("note = %+v %v", n, err)
+	}
+	if _, err := s.AddNote(ctx, ax, "99", "x"); err == nil {
+		t.Error("note on missing entry accepted")
+	}
+	// Notes survive a TOC rewrite that keeps entry ids.
+	b, _ := s.GetBook(ctx, ax)
+	b.Level = catalog.LevelIntermediate
+	if _, err := s.UpdateBook(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	notes, err := s.Notes(ctx, ax)
+	if err != nil || len(notes) != 1 || notes[0].EntryLabel != "6B" {
+		t.Fatalf("notes after update = %+v %v", notes, err)
+	}
+	id, err := s.FindNote(ctx, catalog.ShortID(n.ID))
+	if err != nil || id != n.ID {
+		t.Fatalf("find note: %v %v", id, err)
+	}
+	if err := s.DeleteNote(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if sums, _ := s.ListBooks(ctx, catalog.Filter{}); sums[0].Notes+sums[1].Notes != 0 {
+		t.Error("note count not updated")
+	}
+}

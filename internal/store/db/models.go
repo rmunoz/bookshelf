@@ -82,6 +82,26 @@ type Copy struct {
 	CreatedAt  time.Time
 }
 
+type Note struct {
+	ID         dbtype.UUID
+	BookID     dbtype.UUID
+	TocEntryID dbtype.NullUUID
+	Body       string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+type Reading struct {
+	ID         dbtype.UUID
+	BookID     dbtype.UUID
+	Status     string
+	StartedOn  sql.NullString
+	FinishedOn sql.NullString
+	Rating     sql.NullInt64
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
 type Series struct {
 	ID        dbtype.UUID
 	Name      string

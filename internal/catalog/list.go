@@ -18,6 +18,9 @@ type Filter struct {
 	Format      Format `json:"format,omitempty"`
 	NeedsReview bool   `json:"needs_review,omitempty"`
 	Text        string `json:"text,omitempty"` // case-insensitive substring of title, subtitle or author
+	// Reading filters by the status of the latest reading; "none" means
+	// books never logged.
+	Reading ReadingStatus `json:"reading,omitempty"`
 }
 
 // ListBooks returns book summaries matching f, sorted by title.
@@ -41,7 +44,9 @@ func (s *Service) ListBooks(ctx context.Context, f Filter) ([]BookSummary, error
 			f.Format != "" && !slices.Contains(b.Formats, f.Format),
 			f.NeedsReview && !b.NeedsReview,
 			topics != nil && !slices.ContainsFunc(b.Topics, func(t string) bool { return slices.Contains(topics, t) }),
-			text != "" && !matchesText(b, text):
+			text != "" && !matchesText(b, text),
+			f.Reading == "none" && b.Reading != "",
+			f.Reading != "" && f.Reading != "none" && b.Reading != f.Reading:
 			continue
 		}
 		out = append(out, b)
@@ -83,6 +88,14 @@ func (s *Service) summaries(ctx context.Context) ([]BookSummary, error) {
 	if err != nil {
 		return nil, err
 	}
+	readings, err := s.st.ListLatestReadings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	noteCounts, err := s.st.CountNotesPerBook(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	areaSlug := map[dbtype.UUID]string{}
 	for _, a := range areas {
@@ -116,6 +129,16 @@ func (s *Service) summaries(ctx context.Context) ([]BookSummary, error) {
 	for _, c := range tocCounts {
 		if b := byID[c.BookID]; b != nil {
 			b.TOCEntries = int(c.Entries)
+		}
+	}
+	for _, r := range readings {
+		if b := byID[r.BookID]; b != nil {
+			b.Reading = ReadingStatus(r.Status)
+		}
+	}
+	for _, c := range noteCounts {
+		if b := byID[c.BookID]; b != nil {
+			b.Notes = int(c.Notes)
 		}
 	}
 	slices.SortStableFunc(out, func(a, b BookSummary) int {

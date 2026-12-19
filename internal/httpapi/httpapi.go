@@ -37,6 +37,9 @@ func Handler(svc *catalog.Service, o Options) http.Handler {
 	mux.HandleFunc("GET /api/books", h.books)
 	mux.HandleFunc("GET /api/books/{ref}", h.book)
 	mux.HandleFunc("GET /api/books/{ref}/related", h.related)
+	mux.HandleFunc("GET /api/books/{ref}/usage", h.usage)
+	mux.HandleFunc("GET /api/reading", h.readingLog)
+	mux.HandleFunc("GET /api/notes", h.recentNotes)
 	mux.HandleFunc("GET /api/search", h.search)
 	mux.HandleFunc("GET /api/graph", h.graph)
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) {
@@ -93,6 +96,7 @@ func (h *handler) config(w http.ResponseWriter, _ *http.Request) {
 		"levels":         catalog.Levels,
 		"formats":        catalog.Formats,
 		"relation_kinds": catalog.RelationKinds,
+		"reading":        catalog.ReadingStatuses,
 	})
 }
 
@@ -129,6 +133,7 @@ func filterFrom(r *http.Request) catalog.Filter {
 		Format:      catalog.Format(q.Get("format")),
 		NeedsReview: q.Get("needs_review") == "true",
 		Text:        q.Get("text"),
+		Reading:     catalog.ReadingStatus(q.Get("reading")),
 	}
 }
 
@@ -174,6 +179,44 @@ func (h *handler) related(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.reply(w, map[string]any{"related": rel})
+}
+
+func (h *handler) usage(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	b, err := h.svc.FindBook(ctx, r.PathValue("ref"))
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	readings, err := h.svc.Readings(ctx, b.ID)
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	notes, err := h.svc.Notes(ctx, b.ID)
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, map[string]any{"readings": nonNil(readings), "notes": nonNil(notes)})
+}
+
+func (h *handler) readingLog(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.ReadingLog(r.Context(), catalog.ReadingStatus(r.URL.Query().Get("status")))
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, map[string]any{"log": items})
+}
+
+func (h *handler) recentNotes(w http.ResponseWriter, r *http.Request) {
+	notes, err := h.svc.RecentNotes(r.Context(), intParam(r, "limit", 30))
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, map[string]any{"notes": nonNil(notes)})
 }
 
 func (h *handler) search(w http.ResponseWriter, r *http.Request) {
