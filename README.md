@@ -45,7 +45,8 @@ Every read command accepts `--json`. Run `bookshelf --help` for everything.
 the library with covers and filters, a page per book (TOC, notes, related
 books and a graph of its connections), the whole library as a graph of books
 joined by their topics or by topic similarity, and your reading log. Covers
-are loaded from Open Library; `--no-covers` keeps everything offline.
+are downloaded once from Open Library and cached locally; `--no-covers` keeps
+everything offline.
 
 ### Semantic search
 

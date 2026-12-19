@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -31,8 +32,9 @@ func newServeCmd(a *app) *cobra.Command {
 and topic, book pages with their table of contents and related books, and
 graphs of how books connect through topics and relations.
 
-Covers are loaded by your browser from Open Library (covers.openlibrary.org)
-by ISBN; pass --no-covers to keep the UI fully offline.`,
+Covers are downloaded once from Open Library (covers.openlibrary.org) by ISBN
+and cached on disk (your user cache directory, bookshelf/covers); pass
+--no-covers to keep the UI fully offline.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
@@ -45,9 +47,15 @@ by ISBN; pass --no-covers to keep the UI fully offline.`,
 				return err
 			}
 			url := "http://" + ln.Addr().String()
+			var coverDir string
+			if !noCovers {
+				if base, err := os.UserCacheDir(); err == nil {
+					coverDir = filepath.Join(base, "bookshelf", "covers")
+				}
+			}
 			srv := &http.Server{
 				Handler: httpapi.Handler(svc, httpapi.Options{
-					Static: web.Static(), Covers: !noCovers, Version: Version,
+					Static: web.Static(), Covers: !noCovers, CoverDir: coverDir, Version: Version,
 					Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)),
 				}),
 				ReadHeaderTimeout: 5 * time.Second,
@@ -74,7 +82,7 @@ by ISBN; pass --no-covers to keep the UI fully offline.`,
 	}
 	cmd.Flags().StringVar(&addr, "addr", "127.0.0.1:7878", "address to listen on")
 	cmd.Flags().BoolVar(&open, "open", false, "open the UI in the default browser")
-	cmd.Flags().BoolVar(&noCovers, "no-covers", false, "do not load cover images from Open Library")
+	cmd.Flags().BoolVar(&noCovers, "no-covers", false, "do not download cover images from Open Library")
 	return cmd
 }
 

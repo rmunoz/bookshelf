@@ -82,7 +82,7 @@ function cover(b, large = false) {
   const authors = (b.authors || []).map((a) => a.name ?? a).join(", ");
   const drawn = html`<div class="drawn"><div><div class="t">${b.title}</div><div class="rule"></div></div><div class="a">${authors}</div></div>`;
   const img = state.config?.covers && b.isbn13
-    ? html`<img loading="lazy" alt="" src="https://covers.openlibrary.org/b/isbn/${b.isbn13}-${large ? "L" : "M"}.jpg?default=false" onerror="this.remove()">`
+    ? html`<img loading="lazy" alt="" src="/api/covers/${b.isbn13}?size=${large ? "L" : "M"}" onerror="this.remove()">`
     : raw("");
   return html`<div class="cover${large ? " large" : ""}" style="--c:${raw(areaColor(b.area))}">${drawn}${img}</div>`;
 }
