@@ -22,6 +22,7 @@ var concepts = [][]string{
 	{"vector", "linear", "matrix", "space"},
 	{"algorithm", "sorting", "graph"},
 	{"functional", "operator", "banach"},
+	{"noisy", "kalman", "signal"},
 }
 
 func (c *conceptEmbedder) ModelName() string { return "concepts" }
@@ -123,5 +124,46 @@ func TestEmbedAndHybridSearch(t *testing.T) {
 	res, err = s.SearchDetailed(ctx, catalog.SearchOptions{Query: "functional"})
 	if err != nil || res.Semantic != "unavailable" || len(res.Results) != 1 {
 		t.Fatalf("degraded: %+v %v", res, err)
+	}
+}
+
+// A loose word match (any of the words) must not bury a book found by
+// meaning, and within a book the entries found by meaning come first.
+func TestHybridSearchPrefersMeaningOverLooseWords(t *testing.T) {
+	ctx := t.Context()
+	s := newService(t)
+	seedTopics(t, s)
+	topo := simpleBook("Point-Set Topology", "mathematics", "analysis")
+	topo.TOC = []catalog.TOCEntry{
+		{Label: "1", Title: "Filters and Convergence"},
+		{Label: "2", Title: "Neighborhood Filters"},
+		{Label: "3", Title: "Signal and Kalman Methods"},
+	}
+	ts := simpleBook("Time Series", "mathematics", "analysis")
+	ts.TOC = []catalog.TOCEntry{
+		{Label: "1", Title: "Linear Filters"},
+		{Label: "2", Title: "Kalman Smoothing"},
+	}
+	tp, tsID := add(t, s, topo), add(t, s, ts)
+	s.SetEmbedder(&conceptEmbedder{})
+	if _, err := s.EmbedLibrary(ctx, false, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// No entry has both words: full text falls back to either word, which
+	// ranks the topology book first; by meaning the time series book wins.
+	res, err := s.SearchDetailed(ctx, catalog.SearchOptions{Query: "noisy filters"})
+	if err != nil || res.Semantic != "on" || len(res.Results) != 2 {
+		t.Fatalf("search: %+v %v", res, err)
+	}
+	first, second := res.Results[0], res.Results[1]
+	if first.Book.ID != tsID || second.Book.ID != tp {
+		t.Fatalf("order = %q, %q; want Time Series first", first.Book.Title, second.Book.Title)
+	}
+	if first.Entries[0].Title != "Kalman Smoothing" {
+		t.Fatalf("Time Series entries = %+v; want the meaning match first", first.Entries)
+	}
+	if second.Entries[0].Title != "Signal and Kalman Methods" {
+		t.Fatalf("Topology entries = %+v; want the meaning match first", second.Entries)
 	}
 }
