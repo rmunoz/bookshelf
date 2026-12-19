@@ -1,6 +1,6 @@
 # bookshelf — Design
 
-> Status: v1 · 2026-12-18 · phases 1–2 implemented
+> Status: v1 · 2026-12-19 · phases 1–4 implemented
 
 `bookshelf` is a personal catalog of the books I own, physical and digital. It is
 built so that Claude can read the catalog from any session (via MCP), help add
@@ -29,7 +29,6 @@ chapter granularity using the tables of contents of the books I already have.
 ### Non-goals (for now)
 
 - Physical location of books.
-- Reading status and notes (phase 4; the schema leaves room for them).
 - Multi-user, sync or hosting. It is a local, single-user tool.
 - Manual data entry UX beyond basic forms — entry happens with Claude.
 
