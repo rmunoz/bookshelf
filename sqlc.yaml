@@ -6,6 +6,7 @@ sql:
       - internal/store/migrations/00004_usage.sql
       - internal/store/migrations/00005_embeddings.sql
       - internal/store/migrations/00006_copy_page_offset.sql
+      - internal/store/migrations/00007_pdf_index.sql
     queries: internal/store/queries
     gen:
       go:

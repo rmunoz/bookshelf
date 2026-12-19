@@ -23,7 +23,7 @@ Book references accept a full id, the short id (last 8 characters) or an ISBN.
 
 The user's reading log and notes are kept apart from the catalog: reading_log shows what they are reading, want to read or have finished, and get_notes what they wrote about a book or chapter. Use them to connect new questions to what they already read. Only call log_reading or add_note when the user asks you to record something.
 
-When the user owns a PDF of a book and wants to go into a chapter or section (explain it, work through it, check a definition), call locate_in_pdf and read just those pages of the file with your file reading tool; do not read whole books.`
+When the user owns a PDF of a book and wants to go into a chapter or section (explain it, work through it, check a definition), call locate_in_pdf and read just those pages of the file with your file reading tool; do not read whole books. To find where a concept is actually discussed inside the PDFs (not just in titles and chapter names), call search_pages: it matches the text of every indexed PDF page and returns the PDF page, printed page and section, ready to read.`
 
 const writeInstructions = `
 
@@ -91,6 +91,16 @@ func New(svc *catalog.Service, o Options) *mcp.Server {
 		Description: "Where a book, or one chapter/section of it, is in the user's PDF copy: the local file path and the PDF page range to read (printed pages are converted with the copy's page_offset when known; otherwise follow the hint). Then read only those pages of the file with your file reading tool.",
 		Annotations: readOnly,
 	}, h.locateInPDF)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "search_pages",
+		Description: "Full-text search inside the text of the user's PDFs, page by page (only books indexed with `bookshelf index-pages`). Use English terms and FTS5 syntax: \"exact phrase\", OR, NOT, prefix*. Returns books with their best matching pages: PDF page (to read with your file tool), printed page and the section it falls in, with a snippet. Use it to find where something is discussed or defined; use search for books and chapters.",
+		Annotations: readOnly,
+	}, h.searchPages)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "scan_library",
+		Description: "Compare the user's PDF folder (pdf_root) with the catalog: PDFs not in the catalog yet (candidates for add-book-from-pdf), registered files that moved or went missing, and PDF copies not indexed for search_pages. Read-only.",
+		Annotations: readOnly,
+	}, h.scanLibrary)
 	// Usage writes touch only the reading log and notes, never the catalog.
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "log_reading",
@@ -357,6 +367,34 @@ func (h *handlers) locateInPDF(ctx context.Context, _ *mcp.CallToolRequest, in l
 		return nil, nil, err
 	}
 	return result(loc)
+}
+
+type searchPagesIn struct {
+	Query        string `json:"query" jsonschema:"English search terms; FTS5 syntax allowed"`
+	Book         string `json:"book,omitempty" jsonschema:"limit to one book: id, short id or ISBN"`
+	Area         string `json:"area,omitempty" jsonschema:"area slug filter"`
+	Topic        string `json:"topic,omitempty" jsonschema:"topic slug filter (includes subtopics)"`
+	Limit        int    `json:"limit,omitempty" jsonschema:"maximum books (default 8)"`
+	PagesPerBook int    `json:"pages_per_book,omitempty" jsonschema:"maximum pages per book (default 5)"`
+}
+
+func (h *handlers) searchPages(ctx context.Context, _ *mcp.CallToolRequest, in searchPagesIn) (*mcp.CallToolResult, any, error) {
+	res, err := h.svc.SearchPages(ctx, catalog.PageSearchOptions{
+		Query: in.Query, Book: in.Book, Limit: in.Limit, PagesPerBook: in.PagesPerBook,
+		Filter: catalog.Filter{Area: in.Area, Topic: in.Topic},
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return result(map[string]any{"results": res, "count": len(res)})
+}
+
+func (h *handlers) scanLibrary(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+	rep, err := h.svc.ScanLibrary(ctx, h.pdfRoot)
+	if err != nil {
+		return nil, nil, err
+	}
+	return result(rep)
 }
 
 type logReadingIn struct {

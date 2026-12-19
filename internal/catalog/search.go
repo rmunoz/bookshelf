@@ -289,12 +289,20 @@ func (s *Service) SearchDetailed(ctx context.Context, o SearchOptions) (SearchRe
 	return resp, nil
 }
 
-// match runs the FTS query with the fallbacks described in Search. loose
-// reports that it fell back to matching any of the words.
+// match runs the catalog FTS query with the fallbacks described in Search.
+// loose reports that it fell back to matching any of the words.
 func (s *Service) match(ctx context.Context, query string) (hits []store.SearchHit, loose bool, err error) {
+	return matchFTS(query, func(m string, limit int) ([]store.SearchHit, error) {
+		return store.SearchFTS(ctx, s.st.DB, m, limit)
+	})
+}
+
+// matchFTS runs query through run with the fallbacks: FTS5 syntax as given,
+// else all the plain words, else any of them.
+func matchFTS[T any](query string, run func(match string, limit int) ([]T, error)) (hits []T, loose bool, err error) {
 	const rawLimit = 2000
 	if !isPlain(query) {
-		hits, err := store.SearchFTS(ctx, s.st.DB, query, rawLimit)
+		hits, err := run(query, rawLimit)
 		if err == nil {
 			return hits, false, nil
 		}
@@ -304,11 +312,11 @@ func (s *Service) match(ctx context.Context, query string) (hits []store.SearchH
 	if len(words) == 0 {
 		return nil, false, nil
 	}
-	hits, err = store.SearchFTS(ctx, s.st.DB, strings.Join(words, " "), rawLimit)
+	hits, err = run(strings.Join(words, " "), rawLimit)
 	if err != nil || len(hits) > 0 || len(words) == 1 {
 		return hits, false, err
 	}
-	hits, err = store.SearchFTS(ctx, s.st.DB, strings.Join(words, " OR "), rawLimit)
+	hits, err = run(strings.Join(words, " OR "), rawLimit)
 	return hits, true, err
 }
 

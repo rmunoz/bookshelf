@@ -31,6 +31,8 @@ type Service struct {
 
 	embedder Embedder // optional: enables semantic search
 	vecs     vectorCache
+
+	extract PDFTextExtractor // PDF page text for the page index; nil = pdftotext
 }
 
 // New returns a Service backed by st.

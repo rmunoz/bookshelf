@@ -75,6 +75,9 @@ bookshelf read 258b4b1d          # log that you are reading it (want, finished�
 bookshelf reading                # your reading log
 bookshelf notes add 258b4b1d --entry 4.11 "Giry monad: see also Panangaden"
 bookshelf pdf 258b4b1d 4.11      # where that section is in your PDF copy
+bookshelf scan                   # PDFs in ~/Books the catalog does not know yet
+bookshelf index-pages            # index the text of your PDFs, page by page
+bookshelf search --pages "zero knowledge"   # which pages of your PDFs discuss it
 bookshelf stats                  # catalog statistics
 bookshelf serve --open           # web UI
 bookshelf backup                 # snapshot next to the database
@@ -111,6 +114,28 @@ bookshelf embed                  # only new or changed items are embedded
 
 Run `bookshelf embed` again after adding books (the intake and retagging
 skills do it for you). Without Ollama, text search keeps working.
+
+### Your PDFs
+
+Keep your digital books in one local folder (`~/Books`) and point `pdf_root`
+at it; copies then store paths relative to it (`"file_path": "crypto/vol1.pdf"`).
+
+- `bookshelf scan` compares the folder with the catalog: new PDFs, files that
+  moved (matched by content) or went missing, and copies not indexed yet.
+  Nothing is written. Claude uses the same check (`scan_library`) at the start
+  of an intake session to find what to add with `add-book-from-pdf`.
+- `bookshelf index-pages` extracts the text of every PDF copy with `pdftotext`
+  (`brew install poppler`) into a page-level full-text index, kept in its own
+  table and local to your database. Only new or changed files (by SHA-256) are
+  processed; 100 books take a few minutes the first time. No model or network
+  is involved.
+- `bookshelf search --pages "discrete logarithm"` (MCP: `search_pages`) lists the
+  pages that match, with the PDF page, the printed page and the section it
+  falls in, so Claude can read just those pages. Printed pages and sections
+  need the copy's `page_offset` and TOC.
+
+PDFs without a text layer (scans) are flagged by `index-pages` and stay
+unsearchable until OCRed.
 
 ### Configuration
 
@@ -151,7 +176,7 @@ claude mcp add --scope user bookshelf -- bookshelf mcp
 ```
 
 Read tools: `search`, `get_book`, `get_toc`, `browse`, `list_taxonomy`,
-`related_books`, `locate_in_pdf`, `reading_log`, `get_notes`. Usage tools
+`related_books`, `locate_in_pdf`, `search_pages`, `scan_library`, `reading_log`, `get_notes`. Usage tools
 `log_reading` and `add_note` record what you read and think, only when you ask.
 Write tools — `lookup_isbn`, `add_book`, `update_book`, `manage_topics`,
 `relate_books` — need `bookshelf mcp --write`, which this repository's

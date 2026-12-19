@@ -302,6 +302,25 @@ CREATE TABLE embeddings (
 ALTER TABLE copies ADD COLUMN page_offset INTEGER;
 ```
 
+```sql
+-- 00007 / 00008 PDF page index (kept apart from the catalog index)
+CREATE TABLE pdf_index (                      -- state of a book's page index
+    book_id    TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    file_hash  TEXT NOT NULL,                 -- SHA-256: re-extract only when the file changes
+    file_size  INTEGER NOT NULL,
+    pages      INTEGER NOT NULL,
+    chars      INTEGER NOT NULL,              -- near zero = scanned PDF without text
+    indexed_at DATETIME NOT NULL
+);
+CREATE VIRTUAL TABLE pdf_pages_fts USING fts5(  -- one row per page with text
+    book_id UNINDEXED, page UNINDEXED, text,
+    tokenize = 'porter unicode61 remove_diacritics 2'
+);
+```
+
+The index is keyed by book, not by copy: saving a book rewrites its copies.
+Rows of deleted books are purged on the next `index-pages`.
+
 A reading pass is updated while it is open; logging a status after a
 finished or abandoned pass starts a new one (a re-read).
 
@@ -464,6 +483,9 @@ tree, live full-text search.
 | `bookshelf backup [dest]` | Snapshot with `VACUUM INTO`. |
 | `bookshelf reindex` | Rebuild the FTS index. |
 | `bookshelf embed` | (phase 3) Compute missing embeddings via Ollama. |
+| `bookshelf scan` | Compare `pdf_root` with the catalog: new, moved and missing PDFs, copies not indexed. Read-only. |
+| `bookshelf index-pages` | Extract the text of PDF copies (`pdftotext`) into the page-level FTS index; skips unchanged files. `--force`, `--book`. |
+| `bookshelf search --pages` | Search the text of indexed PDF pages; shows PDF page, printed page and section. |
 | `bookshelf mcp` | Run the MCP server over stdio. |
 
 Every read command supports `--json` so skills and scripts get stable,
@@ -497,6 +519,8 @@ Book references accept a full ID, the short ID (last 8 characters) or an ISBN.
 | `list_taxonomy` | read | optional `area` | Areas and topic tree with book counts |
 | `related_books` | read | `book` | Relations in both directions, plus closest books by topic |
 | `locate_in_pdf` | read | `book`, optional `entry` | PDF path and page range of a chapter/section, to read with Claude's own file tools |
+| `search_pages` | read | `query`, optional `book`, `area`, `topic`, `limit`, `pages_per_book` | Books with their best matching PDF pages: PDF page, printed page, section, snippet |
+| `scan_library` | read | — | PDFs in `pdf_root` not in the catalog, moved/missing files, copies not indexed |
 | `reading_log` | read | optional `status` | Latest reading status per book |
 | `get_notes` | read | optional `book`, `limit` | Notes on a book, or the most recent ones |
 | `log_reading` | usage | `book`, `status`, `date`, `rating`, `new` | Reading pass |
@@ -603,6 +627,7 @@ Tracked as GitHub milestones and issues in `rmunoz/bookshelf`.
 **Phase 4 — Usage and beyond** ✓
 - [x] Readings and notes (`read`, `reading`, `notes`; MCP usage tools)
 - [x] Locate chapters in my PDFs (`locate_in_pdf`, `bookshelf pdf`)
+- [x] Local PDF folder: `scan`, page-level full-text index (`index-pages`, `search --pages`, `search_pages`)
 - [x] Read-only HTTP API and web UI with topic and relation graphs
 
 ---
@@ -611,7 +636,11 @@ Tracked as GitHub milestones and issues in `rmunoz/bookshelf`.
 
 - Seeded areas: Mathematics, Computer Science, Physics, Philosophy, Fiction,
   General Non-fiction. Revisit after the first intake sessions.
-- PDFs: `pdf_root` in `config.toml` resolves relative `file_path`s; whether
-  to store paths relative to it by default once the PDF folder is settled.
+- PDFs live in `~/Books` (`pdf_root`); intake stores `file_path` relative to
+  it. Proton Drive stays out of the picture for now: only a local folder.
+- Page text is searched with FTS5 only; embedding pages was judged overkill
+  (chunking and vectors for ~100 books would dwarf the catalog for little gain
+  over locating the section and reading its pages).
+- Scanned PDFs have no text layer; OCR is not planned.
 - Whether `export` should be one JSON file or one file per book (better git
   diffs).
