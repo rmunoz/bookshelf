@@ -104,12 +104,15 @@ func (s *Service) SearchDetailed(ctx context.Context, o SearchOptions) (SearchRe
 		text     bool
 		meaning  bool
 		semBest  float64
+		// Positions (1-based) of each entry within this book's text and
+		// semantic hits, to order the entries shown when both took part.
+		entryText, entrySem map[uuid.UUID]int
 	}
 	groups := map[uuid.UUID]*group{}
 	get := func(id uuid.UUID) *group {
 		g := groups[id]
 		if g == nil {
-			g = &group{res: SearchResult{Book: summary[id]}}
+			g = &group{res: SearchResult{Book: summary[id]}, entryText: map[uuid.UUID]int{}, entrySem: map[uuid.UUID]int{}}
 			groups[id] = g
 		}
 		return g
@@ -118,9 +121,14 @@ func (s *Service) SearchDetailed(ctx context.Context, o SearchOptions) (SearchRe
 		return slices.ContainsFunc(g.entries, func(h store.SearchHit) bool { return h.TocEntryID.UUID.UUID == id })
 	}
 
-	// Full-text ranking.
+	// Full-text ranking. A loose match (any of the words, after all of them
+	// found nothing) counts for less when fused with the semantic ranking.
+	textWeight := 1.0
 	if o.Mode != "meaning" {
-		hits, err := s.match(ctx, o.Query)
+		hits, loose, err := s.match(ctx, o.Query)
+		if loose {
+			textWeight = 0.5
+		}
 		if err != nil {
 			return resp, err
 		}
@@ -135,6 +143,7 @@ func (s *Service) SearchDetailed(ctx context.Context, o SearchOptions) (SearchRe
 			}
 			if h.TocEntryID.Valid {
 				g.entries = append(g.entries, h)
+				g.entryText[h.TocEntryID.UUID.UUID] = len(g.entries)
 			} else {
 				g.res.BookMatch = true
 				g.res.Snippet = h.Snippet
@@ -173,7 +182,13 @@ func (s *Service) SearchDetailed(ctx context.Context, o SearchOptions) (SearchRe
 				if !g.meaning {
 					g.meaning, g.semBest = true, h.sim
 				}
-				if h.entry != (uuid.UUID{}) && !hasEntry(g, h.entry) {
+				if h.entry == (uuid.UUID{}) {
+					continue
+				}
+				if _, seen := g.entrySem[h.entry]; !seen {
+					g.entrySem[h.entry] = len(g.entrySem) + 1
+				}
+				if !hasEntry(g, h.entry) {
 					g.entries = append(g.entries, store.SearchHit{
 						BookID: dbID(h.book), TocEntryID: dbtype.Some(dbID(h.entry)), Score: h.sim,
 					})
@@ -205,15 +220,30 @@ func (s *Service) SearchDetailed(ctx context.Context, o SearchOptions) (SearchRe
 		textRank := rank(func(g *group) bool { return g.text }, func(g *group) float64 { return g.ftsScore })
 		semRank := rank(func(g *group) bool { return g.meaning }, func(g *group) float64 { return g.semBest })
 		const k = 60
-		for _, g := range ranked {
+		fuse := func(textPos, semPos int, inText, inSem bool) float64 {
 			score := 0.0
-			if r, ok := textRank[g]; ok {
-				score += 1 / float64(k+r)
+			if inText {
+				score += textWeight / float64(k+textPos)
 			}
-			if r, ok := semRank[g]; ok {
-				score += 1 / float64(k+r)
+			if inSem {
+				score += 1 / float64(k+semPos)
 			}
-			g.res.Score = math.Round(score*10000) / 100
+			return score
+		}
+		for _, g := range ranked {
+			tr, inText := textRank[g]
+			sr, inSem := semRank[g]
+			g.res.Score = math.Round(fuse(tr, sr, inText, inSem)*10000) / 100
+			// Show the entries found both ways first, then by fused rank.
+			entryScore := func(h store.SearchHit) float64 {
+				id := h.TocEntryID.UUID.UUID
+				tp, okT := g.entryText[id]
+				sp, okS := g.entrySem[id]
+				return fuse(tp, sp, okT, okS)
+			}
+			slices.SortStableFunc(g.entries, func(a, b store.SearchHit) int {
+				return cmp.Compare(entryScore(b), entryScore(a))
+			})
 			switch {
 			case g.text && g.meaning:
 				g.res.Match = "both"
@@ -230,6 +260,16 @@ func (s *Service) SearchDetailed(ctx context.Context, o SearchOptions) (SearchRe
 	}
 	slices.SortStableFunc(ranked, func(a, b *group) int {
 		if c := cmp.Compare(b.res.Score, a.res.Score); c != 0 {
+			return c
+		}
+		// Ties (common in fusion: 1st+2nd vs 2nd+1st) go to the closer meaning.
+		if a.meaning != b.meaning {
+			if a.meaning {
+				return -1
+			}
+			return 1
+		}
+		if c := cmp.Compare(b.semBest, a.semBest); c != 0 {
 			return c
 		}
 		return cmp.Compare(strings.ToLower(a.res.Book.Title), strings.ToLower(b.res.Book.Title))
@@ -249,25 +289,27 @@ func (s *Service) SearchDetailed(ctx context.Context, o SearchOptions) (SearchRe
 	return resp, nil
 }
 
-// match runs the FTS query with the fallbacks described in Search.
-func (s *Service) match(ctx context.Context, query string) ([]store.SearchHit, error) {
+// match runs the FTS query with the fallbacks described in Search. loose
+// reports that it fell back to matching any of the words.
+func (s *Service) match(ctx context.Context, query string) (hits []store.SearchHit, loose bool, err error) {
 	const rawLimit = 2000
 	if !isPlain(query) {
 		hits, err := store.SearchFTS(ctx, s.st.DB, query, rawLimit)
 		if err == nil {
-			return hits, nil
+			return hits, false, nil
 		}
 		// Invalid FTS syntax: fall back to plain words.
 	}
 	words := plainWords(query)
 	if len(words) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
-	hits, err := store.SearchFTS(ctx, s.st.DB, strings.Join(words, " "), rawLimit)
+	hits, err = store.SearchFTS(ctx, s.st.DB, strings.Join(words, " "), rawLimit)
 	if err != nil || len(hits) > 0 || len(words) == 1 {
-		return hits, err
+		return hits, false, err
 	}
-	return store.SearchFTS(ctx, s.st.DB, strings.Join(words, " OR "), rawLimit)
+	hits, err = store.SearchFTS(ctx, s.st.DB, strings.Join(words, " OR "), rawLimit)
+	return hits, true, err
 }
 
 func isPlain(q string) bool {
