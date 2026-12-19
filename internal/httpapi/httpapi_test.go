@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -40,6 +41,70 @@ func newServer(t *testing.T) (*httptest.Server, catalog.SaveResult) {
 	srv := httptest.NewServer(httpapi.Handler(svc, httpapi.Options{Static: static, Covers: true, CoverDir: t.TempDir()}))
 	t.Cleanup(srv.Close)
 	return srv, res
+}
+
+func TestPDFAndPageSearch(t *testing.T) {
+	ctx := t.Context()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	svc := catalog.New(st)
+	root := t.TempDir()
+	content := "%PDF-1.4\n" + strings.Repeat("x", 2000)
+	if err := os.WriteFile(filepath.Join(root, "axler.pdf"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "notes.txt"), []byte("secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.AddTopic(ctx, catalog.Topic{Name: "Linear Algebra", Area: "mathematics"}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(title, isbn, file string) {
+		t.Helper()
+		if _, err := svc.AddBook(ctx, catalog.Book{
+			Title: title, Authors: []catalog.Contributor{{Name: "A"}}, ISBN13: isbn, Area: "mathematics",
+			Topics: []string{"linear-algebra"}, Copies: []catalog.Copy{{Format: catalog.FormatPDF, FilePath: file}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("Axler", "9783031410253", "axler.pdf")
+	add("Gone", "9780306406157", "gone.pdf")
+	add("Text", "9780131103627", "notes.txt")
+	srv := httptest.NewServer(httpapi.Handler(svc, httpapi.Options{PDFRoot: root}))
+	t.Cleanup(srv.Close)
+
+	res, err := http.Get(srv.URL + "/api/books/9783031410253/pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "application/pdf" || string(body) != content {
+		t.Fatalf("pdf = %d %q", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	req, _ := http.NewRequest("GET", srv.URL+"/api/books/9783031410253/pdf", nil)
+	req.Header.Set("Range", "bytes=0-7")
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != http.StatusPartialContent || string(body) != "%PDF-1.4" {
+		t.Errorf("range = %d %q", res.StatusCode, body)
+	}
+	get(t, srv, "/api/books/9780306406157/pdf", 404) // file missing
+	get(t, srv, "/api/books/9780131103627/pdf", 404) // not a PDF
+	get(t, srv, "/api/books/nope/pdf", 404)
+
+	get(t, srv, "/api/search/pages", 400)
+	if out := get(t, srv, "/api/search/pages?q=anything", 200); !strings.Contains(out, `"count":0`) || !strings.Contains(out, `"pdf":true`) {
+		t.Errorf("page search = %s", out)
+	}
 }
 
 func get(t *testing.T, srv *httptest.Server, path string, wantCode int) string {

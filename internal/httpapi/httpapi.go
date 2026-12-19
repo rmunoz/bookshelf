@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -26,8 +28,12 @@ type Options struct {
 	CoverDir string
 	// CoverURL overrides the Open Library covers endpoint (tests).
 	CoverURL string
-	Version  string
-	Logger   *slog.Logger
+	// PDFRoot is pdf_root from the config: relative file paths of PDF copies
+	// resolve against it. Empty disables serving PDFs and page search hits
+	// still work, without links to the files.
+	PDFRoot string
+	Version string
+	Logger  *slog.Logger
 }
 
 // Handler returns the HTTP handler: the API under /api/ and the UI at /.
@@ -50,6 +56,8 @@ func Handler(svc *catalog.Service, o Options) http.Handler {
 	mux.HandleFunc("GET /api/reading", h.readingLog)
 	mux.HandleFunc("GET /api/notes", h.recentNotes)
 	mux.HandleFunc("GET /api/search", h.search)
+	mux.HandleFunc("GET /api/search/pages", h.searchPages)
+	mux.HandleFunc("GET /api/books/{ref}/pdf", h.pdf)
 	mux.HandleFunc("GET /api/graph", h.graph)
 	mux.HandleFunc("GET /api/covers/{isbn}", h.cover)
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) {
@@ -246,6 +254,58 @@ func (h *handler) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.reply(w, map[string]any{"count": len(res.Results), "results": res.Results, "semantic": res.Semantic})
+}
+
+func (h *handler) searchPages(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	query := strings.TrimSpace(q.Get("q"))
+	if query == "" {
+		h.fail(w, r, http.StatusBadRequest, errors.New("missing q"))
+		return
+	}
+	res, err := h.svc.SearchPages(r.Context(), catalog.PageSearchOptions{
+		Query: query, Filter: filterFrom(r), Book: q.Get("book"),
+		Limit: intParam(r, "limit", 8), PagesPerBook: intParam(r, "pages", 5),
+	})
+	if err != nil {
+		h.fail(w, r, http.StatusBadRequest, err)
+		return
+	}
+	h.reply(w, map[string]any{"count": len(res), "results": nonNil(res), "pdf": h.opts.PDFRoot != ""})
+}
+
+// pdf streams the PDF copy of a book so the browser's own viewer can open it
+// (Range requests work, so a page deep in a large book loads quickly). Only
+// the file registered on the book's PDF copy is ever served, never a path
+// from the request.
+func (h *handler) pdf(w http.ResponseWriter, r *http.Request) {
+	loc, err := h.svc.LocateInPDF(r.Context(), r.PathValue("ref"), "", h.opts.PDFRoot)
+	switch {
+	case errors.Is(err, catalog.ErrNoPDF):
+		h.fail(w, r, http.StatusNotFound, err)
+		return
+	case err != nil:
+		h.failFor(w, r, err)
+		return
+	case !loc.Found || !strings.EqualFold(filepath.Ext(loc.Path), ".pdf"):
+		h.fail(w, r, http.StatusNotFound, errors.New("the PDF file is not available"))
+		return
+	}
+	f, err := os.Open(loc.Path)
+	if err != nil {
+		h.fail(w, r, http.StatusNotFound, errors.New("the PDF file is not available"))
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.IsDir() {
+		h.fail(w, r, http.StatusNotFound, errors.New("the PDF file is not available"))
+		return
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", "inline")
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	http.ServeContent(w, r, "", st.ModTime(), f)
 }
 
 func (h *handler) graph(w http.ResponseWriter, r *http.Request) {

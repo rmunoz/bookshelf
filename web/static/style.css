@@ -277,3 +277,18 @@ mark { background: color-mix(in srgb, var(--accent) 25%, transparent); color: in
   .top { flex-wrap: wrap; padding: 10px 16px; }
   main { padding: 16px; }
 }
+
+/* Page hits in PDFs and the embedded PDF viewer */
+.section-title { font-size: 20px; margin: 32px 0 14px; display: flex; align-items: baseline; gap: 12px; }
+.result h3 a { color: inherit; text-decoration: none; }
+.page-hits li { padding: 0; }
+.page-hits .hit { display: block; padding: 6px 8px; margin: 0 -8px; border-radius: 6px; color: inherit; text-decoration: none; }
+.page-hits a.hit:hover { background: var(--chip); }
+.page-hits .pg { font-weight: 600; }
+.page-hits .sec { color: var(--muted); font-size: 13px; }
+.page-hits .snip { color: var(--muted); font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+.page-hits .snip mark { color: inherit; }
+.pdf-bar { display: flex; gap: 16px; align-items: baseline; margin-bottom: 12px; flex-wrap: wrap; }
+.pdf-bar .pdf-title { font-family: var(--serif); font-weight: 600; font-size: 17px; color: inherit; text-decoration: none; }
+.pdf-bar a:last-child { margin-left: auto; }
+.pdf-frame { width: 100%; height: calc(100vh - 150px); min-height: 480px; border: 1px solid var(--line); border-radius: 8px; background: var(--chip); }
