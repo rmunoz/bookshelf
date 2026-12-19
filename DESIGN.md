@@ -569,8 +569,11 @@ The goal is visualization, not data entry (entry happens with Claude).
   ancestor/descendant 0.6, siblings 0.35 and the same root topic 0.15;
   a book pair's similarity is the symmetric average of each topic's best
   match in the other book; explicit relations add 1.
-- Covers come from Open Library by ISBN, loaded by the browser (`--no-covers`
-  draws them instead).
+- Covers come from Open Library by ISBN. The server downloads each one once
+  and caches it in the user cache dir (`bookshelf/covers`, via
+  `/api/covers/{isbn}`); books Open Library has no cover for are remembered
+  for a week. The cache is a convenience for personal use, never part of the
+  catalog or the database. `--no-covers` draws them instead.
 
 ---
 
