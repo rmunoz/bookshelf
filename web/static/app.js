@@ -404,7 +404,7 @@ async function pdfView(ref, params) {
   const printed = params.get("printed");
   const b = await api(`books/${encodeURIComponent(ref)}`);
   document.title = `${b.title} · bookshelf`;
-  const src = `/api/books/${encodeURIComponent(b.id)}/pdf#page=${page}${q ? `&search=${encodeURIComponent(q)}` : ""}`;
+  const src = `/api/books/${encodeURIComponent(b.id)}/pdf#page=${page}`;
   show(html`<div class="pdf-bar">
       <a href="${q ? `#/search${query({ q })}` : `#/book/${b.id}`}">← ${q ? "Results" : "Book"}</a>
       <a href="#/book/${b.id}" class="pdf-title">${b.title}</a>
