@@ -93,7 +93,7 @@ func (s *Service) summaries(ctx context.Context) ([]BookSummary, error) {
 	for i, b := range books {
 		out[i] = BookSummary{
 			ID: b.ID.UUID, Title: b.Title, Subtitle: b.Subtitle.String, Edition: b.Edition.String,
-			PublishedYear: int(b.PublishedYear.Int64), Area: areaSlug[b.AreaID], Level: Level(b.Level.String),
+			PublishedYear: int(b.PublishedYear.Int64), ISBN13: b.Isbn13.String, Area: areaSlug[b.AreaID], Level: Level(b.Level.String),
 			NeedsReview: b.NeedsReview, Authors: []string{}, Topics: []string{}, Formats: []Format{},
 		}
 		byID[b.ID] = &out[i]
@@ -136,7 +136,7 @@ func (s *Service) Summary(ctx context.Context, id uuid.UUID) (BookSummary, error
 // SummaryOf returns the compact form of a full document.
 func SummaryOf(b Book) BookSummary {
 	sum := BookSummary{
-		ID: b.ID, Title: b.Title, Subtitle: b.Subtitle, Edition: b.Edition, PublishedYear: b.PublishedYear,
+		ID: b.ID, Title: b.Title, Subtitle: b.Subtitle, Edition: b.Edition, PublishedYear: b.PublishedYear, ISBN13: b.ISBN13,
 		Area: b.Area, Topics: b.Topics, Level: b.Level, NeedsReview: b.NeedsReview,
 		Authors: []string{}, Formats: []Format{},
 	}
