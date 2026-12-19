@@ -105,6 +105,9 @@ type Copy struct {
 	URL        string `json:"url,omitempty"`
 	AcquiredOn string `json:"acquired_on,omitempty"` // YYYY-MM-DD or YYYY-MM
 	Notes      string `json:"notes,omitempty"`
+	// PageOffset maps printed pages to PDF pages (PDF page = printed page +
+	// offset) for digital copies; nil when unknown.
+	PageOffset *int `json:"page_offset,omitempty"`
 }
 
 // TOCEntry is a node of the table of contents.

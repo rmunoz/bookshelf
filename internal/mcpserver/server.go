@@ -21,7 +21,9 @@ Work in levels to save context: search (compact hits) â†’ get_book (metadata) â†
 
 Book references accept a full id, the short id (last 8 characters) or an ISBN.
 
-The user's reading log and notes are kept apart from the catalog: reading_log shows what they are reading, want to read or have finished, and get_notes what they wrote about a book or chapter. Use them to connect new questions to what they already read. Only call log_reading or add_note when the user asks you to record something.`
+The user's reading log and notes are kept apart from the catalog: reading_log shows what they are reading, want to read or have finished, and get_notes what they wrote about a book or chapter. Use them to connect new questions to what they already read. Only call log_reading or add_note when the user asks you to record something.
+
+When the user owns a PDF of a book and wants to go into a chapter or section (explain it, work through it, check a definition), call locate_in_pdf and read just those pages of the file with your file reading tool; do not read whole books.`
 
 const writeInstructions = `
 
@@ -30,7 +32,8 @@ Write tools are enabled (intake and curation session). Always reuse existing top
 // Options configures the server.
 type Options struct {
 	Version string
-	Write   bool // expose write tools
+	Write   bool   // expose write tools
+	PDFRoot string // resolves relative PDF paths (pdf_root in config.toml)
 }
 
 // New builds the MCP server.
@@ -40,7 +43,7 @@ func New(svc *catalog.Service, o Options) *mcp.Server {
 		instr += writeInstructions
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "bookshelf", Version: o.Version}, &mcp.ServerOptions{Instructions: instr})
-	h := &handlers{svc: svc, lookup: lookup.New()}
+	h := &handlers{svc: svc, lookup: lookup.New(), pdfRoot: o.PDFRoot}
 
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	mcp.AddTool(s, &mcp.Tool{
@@ -83,6 +86,11 @@ func New(svc *catalog.Service, o Options) *mcp.Server {
 		Description: "The user's notes on one book (with the chapter/section they refer to), or their most recent notes across all books.",
 		Annotations: readOnly,
 	}, h.getNotes)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "locate_in_pdf",
+		Description: "Where a book, or one chapter/section of it, is in the user's PDF copy: the local file path and the PDF page range to read (printed pages are converted with the copy's page_offset when known; otherwise follow the hint). Then read only those pages of the file with your file reading tool.",
+		Annotations: readOnly,
+	}, h.locateInPDF)
 	// Usage writes touch only the reading log and notes, never the catalog.
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "log_reading",
@@ -137,8 +145,9 @@ func result(v any) (*mcp.CallToolResult, any, error) {
 }
 
 type handlers struct {
-	svc    *catalog.Service
-	lookup *lookup.Client
+	svc     *catalog.Service
+	lookup  *lookup.Client
+	pdfRoot string
 }
 
 // --- read tools ------------------------------------------------------------
@@ -335,6 +344,19 @@ func (h *handlers) getNotes(ctx context.Context, _ *mcp.CallToolRequest, in note
 		return nil, nil, err
 	}
 	return result(map[string]any{"book_id": b.ID, "title": b.Title, "notes": notes})
+}
+
+type locateIn struct {
+	Book  string `json:"book" jsonschema:"book id, short id or ISBN"`
+	Entry string `json:"entry,omitempty" jsonschema:"TOC entry: label such as \"3.2\", exact title, or entry id; empty for the whole book"`
+}
+
+func (h *handlers) locateInPDF(ctx context.Context, _ *mcp.CallToolRequest, in locateIn) (*mcp.CallToolResult, any, error) {
+	loc, err := h.svc.LocateInPDF(ctx, in.Book, in.Entry, h.pdfRoot)
+	if err != nil {
+		return nil, nil, err
+	}
+	return result(loc)
 }
 
 type logReadingIn struct {
