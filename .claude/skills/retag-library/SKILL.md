@@ -53,10 +53,10 @@ Topics
  2. move   measure-theory: top level → analysis
  3. create category-theory › monads (scope: monads, Kleisli and Eilenberg–Moore)
 Books
- 4. 9a258b4b Doberkat: + category-theory/monads
+ 4. 258b4b1d Doberkat: + category-theory/monads
  5. 47dc5053 Kreyszig: level intermediate → introductory? (preface says "first course")
 Review flags
- 6. 9a258b4b clear (TOC checked by user)
+ 6. 258b4b1d clear (TOC checked by user)
 ```
 
 Ask which items to apply ("all", "all but 5", …). Explain any item the user
