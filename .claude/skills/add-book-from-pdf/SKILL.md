@@ -21,6 +21,11 @@ most 20 pages per call):
   big books). Read it in chunks until the last entry (usually the index).
   Scanned PDFs work too: read the page images carefully.
 
+If the Read tool cannot render PDFs here (it asks for poppler), get the text
+layer with macOS PDFKit instead:
+`swift .claude/skills/add-book-from-pdf/pdf-text.swift <file.pdf> [first] [last]`.
+It prints one block per page; a scanned PDF without OCR prints nothing.
+
 Note the offset between printed page numbers and PDF page numbers: TOC
 `page_start` must be the **printed** page number, as in the book. Record the
 offset on the PDF copy as `page_offset` (PDF page = printed page + offset,
