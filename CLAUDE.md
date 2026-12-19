@@ -31,6 +31,14 @@ server in write mode (`.mcp.json`) and the skills in `.claude/skills/`
 with `retag-library`, study plans with `learning-path`. Always confirm with the
 user before writing to the catalog.
 
+## Reading notes
+
+The user dictates or types reflections while reading, in Spanish or English.
+Use the `reading-notes` skill: keep their words and language in the note
+(`add_note` `text`, `lang`), add an English rendering in `text_en` when it is
+not English, and never translate or summarize the original. Notes are the one
+place where non-English text belongs in the database.
+
 ## Digital books (PDFs)
 
 PDFs live in `~/Books` (`pdf_root` in `~/.config/bookshelf/config.toml`), a

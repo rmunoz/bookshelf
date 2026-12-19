@@ -184,11 +184,11 @@ func TestReadingsAndNotes(t *testing.T) {
 		t.Fatalf("none filter = %+v", none)
 	}
 
-	n, err := s.AddNote(ctx, ax, "6B", "Orthonormal bases make adjoints easy.")
+	n, err := s.AddNote(ctx, ax, catalog.NoteInput{Entry: "6B", Body: "Orthonormal bases make adjoints easy."})
 	if err != nil || n.EntryTitle != "Orthonormal Bases" {
 		t.Fatalf("note = %+v %v", n, err)
 	}
-	if _, err := s.AddNote(ctx, ax, "99", "x"); err == nil {
+	if _, err := s.AddNote(ctx, ax, catalog.NoteInput{Entry: "99", Body: "x"}); err == nil {
 		t.Error("note on missing entry accepted")
 	}
 	// Notes survive a TOC rewrite that keeps entry ids.

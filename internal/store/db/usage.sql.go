@@ -14,8 +14,8 @@ import (
 )
 
 const addNote = `-- name: AddNote :exec
-INSERT INTO notes (id, book_id, toc_entry_id, body, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO notes (id, book_id, toc_entry_id, body, lang, body_en, source, page, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type AddNoteParams struct {
@@ -23,6 +23,10 @@ type AddNoteParams struct {
 	BookID     dbtype.UUID
 	TocEntryID dbtype.NullUUID
 	Body       string
+	Lang       string
+	BodyEn     sql.NullString
+	Source     string
+	Page       sql.NullInt64
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 }
@@ -33,6 +37,10 @@ func (q *Queries) AddNote(ctx context.Context, arg AddNoteParams) error {
 		arg.BookID,
 		arg.TocEntryID,
 		arg.Body,
+		arg.Lang,
+		arg.BodyEn,
+		arg.Source,
+		arg.Page,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -126,7 +134,7 @@ func (q *Queries) DeleteReading(ctx context.Context, id dbtype.UUID) (int64, err
 }
 
 const getNote = `-- name: GetNote :one
-SELECT id, book_id, toc_entry_id, body, created_at, updated_at FROM notes WHERE id = ?
+SELECT id, book_id, toc_entry_id, body, created_at, updated_at, lang, body_en, source, page FROM notes WHERE id = ?
 `
 
 func (q *Queries) GetNote(ctx context.Context, id dbtype.UUID) (Note, error) {
@@ -139,12 +147,16 @@ func (q *Queries) GetNote(ctx context.Context, id dbtype.UUID) (Note, error) {
 		&i.Body,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Lang,
+		&i.BodyEn,
+		&i.Source,
+		&i.Page,
 	)
 	return i, err
 }
 
 const listBookNotes = `-- name: ListBookNotes :many
-SELECT id, book_id, toc_entry_id, body, created_at, updated_at FROM notes WHERE book_id = ? ORDER BY id
+SELECT id, book_id, toc_entry_id, body, created_at, updated_at, lang, body_en, source, page FROM notes WHERE book_id = ? ORDER BY id
 `
 
 func (q *Queries) ListBookNotes(ctx context.Context, bookID dbtype.UUID) ([]Note, error) {
@@ -163,6 +175,10 @@ func (q *Queries) ListBookNotes(ctx context.Context, bookID dbtype.UUID) ([]Note
 			&i.Body,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Lang,
+			&i.BodyEn,
+			&i.Source,
+			&i.Page,
 		); err != nil {
 			return nil, err
 		}
@@ -253,7 +269,7 @@ func (q *Queries) ListLatestReadings(ctx context.Context) ([]Reading, error) {
 }
 
 const listRecentNotes = `-- name: ListRecentNotes :many
-SELECT n.id, n.book_id, n.toc_entry_id, n.body, n.created_at, n.updated_at, b.title AS book_title,
+SELECT n.id, n.book_id, n.toc_entry_id, n.body, n.created_at, n.updated_at, n.lang, n.body_en, n.source, n.page, b.title AS book_title,
        COALESCE(e.label, '') AS entry_label, COALESCE(e.title, '') AS entry_title
 FROM notes n JOIN books b ON b.id = n.book_id
 LEFT JOIN toc_entries e ON e.id = n.toc_entry_id
@@ -267,6 +283,10 @@ type ListRecentNotesRow struct {
 	Body       string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	Lang       string
+	BodyEn     sql.NullString
+	Source     string
+	Page       sql.NullInt64
 	BookTitle  string
 	EntryLabel string
 	EntryTitle string
@@ -288,6 +308,10 @@ func (q *Queries) ListRecentNotes(ctx context.Context, limit int64) ([]ListRecen
 			&i.Body,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Lang,
+			&i.BodyEn,
+			&i.Source,
+			&i.Page,
 			&i.BookTitle,
 			&i.EntryLabel,
 			&i.EntryTitle,
@@ -306,17 +330,25 @@ func (q *Queries) ListRecentNotes(ctx context.Context, limit int64) ([]ListRecen
 }
 
 const updateNote = `-- name: UpdateNote :execrows
-UPDATE notes SET body = ?, updated_at = ? WHERE id = ?
+UPDATE notes SET body = ?, lang = ?, body_en = ?, updated_at = ? WHERE id = ?
 `
 
 type UpdateNoteParams struct {
 	Body      string
+	Lang      string
+	BodyEn    sql.NullString
 	UpdatedAt time.Time
 	ID        dbtype.UUID
 }
 
 func (q *Queries) UpdateNote(ctx context.Context, arg UpdateNoteParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateNote, arg.Body, arg.UpdatedAt, arg.ID)
+	result, err := q.db.ExecContext(ctx, updateNote,
+		arg.Body,
+		arg.Lang,
+		arg.BodyEn,
+		arg.UpdatedAt,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}

@@ -71,13 +71,14 @@ func (q *Queries) ListEmbeddingHashes(ctx context.Context) ([]ListEmbeddingHashe
 }
 
 const listEmbeddingVectors = `-- name: ListEmbeddingVectors :many
-SELECT item_id, book_id, toc_entry_id, vector FROM embeddings WHERE model = ?
+SELECT item_id, book_id, toc_entry_id, note_id, vector FROM embeddings WHERE model = ?
 `
 
 type ListEmbeddingVectorsRow struct {
 	ItemID     dbtype.UUID
 	BookID     dbtype.UUID
 	TocEntryID dbtype.NullUUID
+	NoteID     dbtype.NullUUID
 	Vector     []byte
 }
 
@@ -94,6 +95,7 @@ func (q *Queries) ListEmbeddingVectors(ctx context.Context, model string) ([]Lis
 			&i.ItemID,
 			&i.BookID,
 			&i.TocEntryID,
+			&i.NoteID,
 			&i.Vector,
 		); err != nil {
 			return nil, err
@@ -110,10 +112,10 @@ func (q *Queries) ListEmbeddingVectors(ctx context.Context, model string) ([]Lis
 }
 
 const upsertEmbedding = `-- name: UpsertEmbedding :exec
-INSERT INTO embeddings (item_id, book_id, toc_entry_id, model, dims, content_hash, vector, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO embeddings (item_id, book_id, toc_entry_id, note_id, model, dims, content_hash, vector, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (item_id) DO UPDATE SET
-    book_id = excluded.book_id, toc_entry_id = excluded.toc_entry_id, model = excluded.model,
+    book_id = excluded.book_id, toc_entry_id = excluded.toc_entry_id, note_id = excluded.note_id, model = excluded.model,
     dims = excluded.dims, content_hash = excluded.content_hash, vector = excluded.vector,
     updated_at = excluded.updated_at
 `
@@ -122,6 +124,7 @@ type UpsertEmbeddingParams struct {
 	ItemID      dbtype.UUID
 	BookID      dbtype.UUID
 	TocEntryID  dbtype.NullUUID
+	NoteID      dbtype.NullUUID
 	Model       string
 	Dims        int64
 	ContentHash string
@@ -134,6 +137,7 @@ func (q *Queries) UpsertEmbedding(ctx context.Context, arg UpsertEmbeddingParams
 		arg.ItemID,
 		arg.BookID,
 		arg.TocEntryID,
+		arg.NoteID,
 		arg.Model,
 		arg.Dims,
 		arg.ContentHash,

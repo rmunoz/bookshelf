@@ -182,12 +182,17 @@ func printNotes(w io.Writer, notes []catalog.Note, withBook bool) {
 		if len(where) > 0 {
 			head += " " + lipgloss.NewStyle().Bold(true).Render(strings.Join(where, " › "))
 		}
-		lipgloss.Fprintf(w, "%s\n%s\n\n", head, n.Body)
+		head += " " + dimStyle.Render(strings.TrimSpace(n.Lang+" "+n.Source))
+		lipgloss.Fprintf(w, "%s\n%s\n", head, n.Body)
+		if n.BodyEN != "" {
+			lipgloss.Fprintf(w, "%s\n", dimStyle.Render("EN: "+n.BodyEN))
+		}
+		fmt.Fprintln(w)
 	}
 }
 
 func newNoteAddCmd(a *app) *cobra.Command {
-	var entry string
+	var in catalog.NoteInput
 	cmd := &cobra.Command{
 		Use:     "add <book> <text…>",
 		Short:   "Add a note to a book, or to one of its chapters/sections",
@@ -203,7 +208,8 @@ func newNoteAddCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			n, err := svc.AddNote(ctx, b.ID, entry, strings.Join(args[1:], " "))
+			in.Body = strings.Join(args[1:], " ")
+			n, err := svc.AddNote(ctx, b.ID, in)
 			if err != nil {
 				return err
 			}
@@ -214,15 +220,20 @@ func newNoteAddCmd(a *app) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&entry, "entry", "", `TOC entry: label ("3.2"), exact title or id`)
+	cmd.Flags().StringVar(&in.Entry, "entry", "", `TOC entry: label ("3.2"), exact title or id`)
+	cmd.Flags().StringVar(&in.Lang, "lang", "", `language of the note, ISO 639-1 (default "en")`)
+	cmd.Flags().StringVar(&in.BodyEN, "en", "", "English rendering, when the note is not in English (used for search)")
+	cmd.Flags().StringVar(&in.Source, "source", "", "typed (default), voice or other")
+	cmd.Flags().IntVar(&in.Page, "page", 0, "printed page the note refers to")
 	jsonFlag(a, cmd)
 	return cmd
 }
 
 func newNoteEditCmd(a *app) *cobra.Command {
-	return &cobra.Command{
+	var in catalog.NoteInput
+	cmd := &cobra.Command{
 		Use:   "edit <note> <text…>",
-		Short: "Replace a note's text",
+		Short: "Replace a note's text (and its language and English rendering)",
 		Args:  cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -234,13 +245,17 @@ func newNoteEditCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := svc.UpdateNote(ctx, id, strings.Join(args[1:], " ")); err != nil {
+			in.Body = strings.Join(args[1:], " ")
+			if err := svc.UpdateNote(ctx, id, in); err != nil {
 				return err
 			}
 			lipgloss.Fprintf(cmd.OutOrStdout(), "%s note %s\n", okStyle.Render("Updated"), catalog.ShortID(id))
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&in.Lang, "lang", "", `language of the note, ISO 639-1 (default "en")`)
+	cmd.Flags().StringVar(&in.BodyEN, "en", "", "English rendering, when the note is not in English")
+	return cmd
 }
 
 func newNoteRmCmd(a *app) *cobra.Command {

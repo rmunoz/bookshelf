@@ -19,11 +19,11 @@ WHERE r.id = (SELECT MAX(r2.id) FROM readings r2 WHERE r2.book_id = r.book_id) -
 ORDER BY r.updated_at DESC;
 
 -- name: AddNote :exec
-INSERT INTO notes (id, book_id, toc_entry_id, body, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?);
+INSERT INTO notes (id, book_id, toc_entry_id, body, lang, body_en, source, page, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: UpdateNote :execrows
-UPDATE notes SET body = ?, updated_at = ? WHERE id = ?;
+UPDATE notes SET body = ?, lang = ?, body_en = ?, updated_at = ? WHERE id = ?;
 
 -- name: DeleteNote :execrows
 DELETE FROM notes WHERE id = ?;

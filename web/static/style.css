@@ -254,6 +254,11 @@ mark { background: color-mix(in srgb, var(--accent) 25%, transparent); color: in
 .note-head .where { font-weight: 600; }
 .note-head .muted { margin-left: auto; }
 .note-body { white-space: pre-wrap; }
+.note-en { margin-top: 8px; font-size: 14px; color: var(--muted); }
+.note-en summary { cursor: pointer; font-size: 13px; }
+.note-hits { list-style: none; margin: 8px 0 0; padding: 0; border-top: 1px dashed var(--line); }
+.note-hits li { padding: 6px 0 0; }
+.note-hits .snip { font-size: 13px; overflow-wrap: anywhere; }
 .note-mark { color: var(--accent); margin-left: 6px; font-size: 12px; background: none; border: 0; padding: 0; cursor: pointer; }
 .col { margin-bottom: 36px; }
 .col > h2 { font-size: 20px; margin-bottom: 14px; }

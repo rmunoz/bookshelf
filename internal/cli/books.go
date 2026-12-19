@@ -308,6 +308,19 @@ func printSearch(w io.Writer, res []catalog.SearchResult) {
 		if r.More > 0 {
 			lipgloss.Fprintln(w, dimStyle.Render(fmt.Sprintf("  … %d more", r.More)))
 		}
+		for _, n := range r.Notes {
+			where := "your note"
+			if n.EntryTitle != "" {
+				where += " on " + strings.TrimSpace(n.EntryLabel+" "+n.EntryTitle)
+			}
+			if n.Lang != "en" {
+				where += " · " + n.Lang
+			}
+			lipgloss.Fprintln(w, "  ✎ "+dimStyle.Render(where+": ")+n.Snippet)
+		}
+		if r.MoreNotes > 0 {
+			lipgloss.Fprintln(w, dimStyle.Render(fmt.Sprintf("  … %d more notes", r.MoreNotes)))
+		}
 		lipgloss.Fprintln(w)
 	}
 }

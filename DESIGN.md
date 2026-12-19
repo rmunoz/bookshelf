@@ -300,6 +300,13 @@ CREATE TABLE embeddings (
 
 -- 00006 PDF pages: PDF page = printed page + page_offset (NULL = unknown)
 ALTER TABLE copies ADD COLUMN page_offset INTEGER;
+
+-- 00009 notes in the user's own language, and note vectors
+ALTER TABLE notes ADD COLUMN lang    TEXT NOT NULL DEFAULT 'en';     -- ISO 639-1 of body
+ALTER TABLE notes ADD COLUMN body_en TEXT;                           -- English rendering, NULL when lang = 'en'
+ALTER TABLE notes ADD COLUMN source  TEXT NOT NULL DEFAULT 'typed';  -- typed | voice | other
+ALTER TABLE notes ADD COLUMN page    INTEGER;                        -- printed page
+ALTER TABLE embeddings ADD COLUMN note_id TEXT;                      -- set for note vectors
 ```
 
 ```sql
@@ -320,6 +327,29 @@ CREATE VIRTUAL TABLE pdf_pages_fts USING fts5(  -- one row per page with text
 
 The index is keyed by book, not by copy: saving a book rewrites its copies.
 Rows of deleted books are purged on the next `index-pages`.
+
+```sql
+-- 00010 notes full-text index (hand-written, kept in sync by triggers)
+CREATE VIRTUAL TABLE notes_fts USING fts5(
+    note_id UNINDEXED, book_id UNINDEXED, body,   -- body || body_en
+    tokenize = 'porter unicode61 remove_diacritics 2'
+);
+```
+
+### Notes: original language plus an English rendering
+
+Notes are the user's thinking, often dictated in a Claude session (the audio
+is never kept, only the transcription) in Spanish or English. `body` is their
+words in the original language, cleaned only for punctuation and paragraphs,
+and it is the source of truth for quoting, slides and summaries; `lang` says
+which language it is. When it is not English, Claude also stores an English
+rendering in `body_en` at save time. That rendering exists only for search:
+`nomic-embed-text` embeds English far better than Spanish, and the catalog
+and the queries Claude writes are English, so the vector of a note comes from
+`body_en` (or `body`), and the full-text index covers both texts (accents
+folded). Notes whose language is English keep no rendering. Switching to a
+multilingual embedding model would make the rendering unnecessary without
+changing the data.
 
 A reading pass is updated while it is open; logging a status after a
 finished or abandoned pass starts a new one (a re-read).
@@ -409,6 +439,11 @@ tokens, not the whole catalog (~500 books × 2–5k tokens of TOC each):
   `"<book title> — <chapter title>: <section titles…>"`; plus one vector per
   book from its description and topics.
 - ~15k vectors: brute-force cosine similarity in Go, no vector extension needed.
+- The user's notes are searched too: one vector per note (from its English
+  rendering) and the `notes_fts` index. A book also surfaces when only its
+  notes match, and a result lists up to three matching notes (snippet,
+  language, chapter, page). Full-text matching of notes requires all the
+  words (no any-word fallback); meaning covers the fuzzy side.
 - Hybrid ranking: Reciprocal Rank Fusion (k = 60) of FTS and vector results;
   each result says whether it was found by `text`, `meaning` or `both`.
   `mode: text | meaning` restricts search to one side.
@@ -522,9 +557,9 @@ Book references accept a full ID, the short ID (last 8 characters) or an ISBN.
 | `search_pages` | read | `query`, optional `book`, `area`, `topic`, `limit`, `pages_per_book` | Books with their best matching PDF pages: PDF page, printed page, section, snippet |
 | `scan_library` | read | — | PDFs in `pdf_root` not in the catalog, moved/missing files, copies not indexed |
 | `reading_log` | read | optional `status` | Latest reading status per book |
-| `get_notes` | read | optional `book`, `limit` | Notes on a book, or the most recent ones |
+| `get_notes` | read | optional `book`, `limit` | Notes on a book (original text, language, English rendering), or the most recent ones |
 | `log_reading` | usage | `book`, `status`, `date`, `rating`, `new` | Reading pass |
-| `add_note` | usage | `book`, `body`, optional `entry` | Note |
+| `add_note` | usage | `book`, `text`, optional `entry`, `lang`, `text_en`, `source`, `page` | Note |
 | `lookup_isbn` | write mode | `isbn` | Draft document from Open Library / Google Books |
 | `add_book` | write | `document` | Created id, validation warnings |
 | `update_book` | write | `book`, `changes` (top-level fields to replace) | Result and updated summary |
@@ -562,6 +597,7 @@ Copying a skill (e.g. `learning-path`) to `~/.claude/skills/` makes it global.
 | `add-book-from-pdf` | Extract the TOC (and metadata from front matter) from a PDF or a few pages of it; same flow. |
 | `add-book-from-photo` | Covers, copyright pages or a shelf of spines → ISBNs → batch intake as physical copies. |
 | `retag-library` | Review the taxonomy: singleton topics, near-duplicates, overly broad topics, untagged or `needs_review` books. Propose merges/splits/moves; apply after approval. |
+| `reading-notes` | Voice or typed reading sessions: confirm book and chapter, keep the user's words and language, add an English rendering, save with `add_note` and echo back what was saved. |
 | `learning-path` | For a goal, search the catalog, read the relevant TOCs, and produce an ordered chapter-level path using owned books, with prerequisites and explicit gaps (books worth acquiring). |
 
 ---
@@ -636,6 +672,7 @@ Tracked as GitHub milestones and issues in `rmunoz/bookshelf`.
 
 **Phase 4 — Usage and beyond** ✓
 - [x] Readings and notes (`read`, `reading`, `notes`; MCP usage tools)
+- [x] Notes in their original language with an English rendering, note search and embeddings, `reading-notes` skill
 - [x] Locate chapters in my PDFs (`locate_in_pdf`, `bookshelf pdf`)
 - [x] Local PDF folder: `scan`, page-level full-text index (`index-pages`, `search --pages`, `search_pages`)
 - [x] Read-only HTTP API and web UI with topic and relation graphs
