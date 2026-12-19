@@ -598,8 +598,10 @@ by each client, so it needs no service.
     endpoint streams only the file registered on the book's PDF copy
     (resolved against `pdf_root`, must be a `.pdf`) with Range support; no
     path comes from the request and the JSON API still hides file paths.
-    No PDF.js bundle: the native viewers (Chrome, Safari, Firefox) honour
-    `#page=`.
+    No PDF.js bundle: the browser's native viewer is used. Chromium honours
+    `#page=N`; Firefox's PDF.js did not jump to the page in a first report
+    (not reproduced yet), so bundling PDF.js is the fallback if it keeps
+    failing.
 - **Topic similarity** (`catalog/graph.go`): the same topic scores 1, an
   ancestor/descendant 0.6, siblings 0.35 and the same root topic 0.15;
   a book pair's similarity is the symmetric average of each topic's best
