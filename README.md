@@ -30,9 +30,9 @@ bookshelf show 9783031410253 --toc
 bookshelf add --isbn 9783031410253   # form pre-filled from Open Library / Google Books
 bookshelf topics                 # topic tree with book counts
 bookshelf serve --open           # web UI: library, book pages, topic graph
-bookshelf read 9a258b4b          # log that you are reading it (want, finished…)
-bookshelf notes add 9a258b4b --entry 4.11 "Giry monad: see also Panangaden"
-bookshelf pdf 9a258b4b 4.11      # where that section is in your PDF copy
+bookshelf read 258b4b1d          # log that you are reading it (want, finished…)
+bookshelf notes add 258b4b1d --entry 4.11 "Giry monad: see also Panangaden"
+bookshelf pdf 258b4b1d 4.11      # where that section is in your PDF copy
 bookshelf backup                 # snapshot next to the database
 bookshelf export -o bookshelf.json
 ```

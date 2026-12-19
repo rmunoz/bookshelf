@@ -235,6 +235,9 @@ meaning restricts it to one of them.`,
 				return printJSON(cmd.OutOrStdout(), resp.Results)
 			}
 			printSearch(cmd.OutOrStdout(), resp.Results)
+			if resp.Semantic == "empty" && o.Mode == "meaning" {
+				lipgloss.Fprintln(cmd.ErrOrStderr(), warnStyle.Render("Nothing is embedded yet: run bookshelf embed (needs Ollama) to search by meaning."))
+			}
 			if resp.Semantic == "unavailable" && o.Mode != "text" {
 				lipgloss.Fprintln(cmd.ErrOrStderr(), warnStyle.Render("Semantic search unavailable ("+resp.SemanticError+"): showing full-text results only."))
 			}
