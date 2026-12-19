@@ -21,7 +21,7 @@ func newPDFCmd(a *app) *cobra.Command {
 PDF pages are computed from the copy's page_offset (PDF page = printed page +
 offset), set in the book document. Relative file paths are resolved against
 pdf_root in ~/.config/bookshelf/config.toml.`,
-		Example: `  bookshelf pdf 9a258b4b 4.11
+		Example: `  bookshelf pdf 258b4b1d 4.11
   bookshelf pdf 9783319227498 --open`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
