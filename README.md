@@ -13,7 +13,7 @@ See [DESIGN.md](DESIGN.md) for the full design.
 Requires Go 1.27+.
 
 ```sh
-go install ./cmd/bookshelf
+go install ./cmd/bookshelf     # or: make install (also restarts the background web UI)
 ```
 
 The database lives at `~/.local/share/bookshelf/bookshelf.db` by default.
@@ -47,6 +47,12 @@ books and a graph of its connections), the whole library as a graph of books
 joined by their topics or by topic similarity, and your reading log. Covers
 are downloaded once from Open Library and cached locally; `--no-covers` keeps
 everything offline.
+
+To keep the web UI always available on macOS, `bookshelf service install` runs
+it as a LaunchAgent (starts at login, restarts if it dies; log in
+`~/Library/Logs/bookshelf/serve.log`). `make install` builds with the version
+from the latest git tag, installs the binary and restarts the service, so each
+new version is one command. `bookshelf service status|uninstall` manage it.
 
 ### Semantic search
 
