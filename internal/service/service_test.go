@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rmunoz/bookshelf/internal/service"
 )
@@ -40,6 +41,9 @@ func TestPlist(t *testing.T) {
 type fakeLaunchctl struct {
 	loaded bool
 	calls  []string
+	// failBootstrap makes that many bootstrap calls fail, like launchd does
+	// right after a bootout.
+	failBootstrap int
 }
 
 func (f *fakeLaunchctl) run(_ context.Context, args ...string) ([]byte, error) {
@@ -51,6 +55,10 @@ func (f *fakeLaunchctl) run(_ context.Context, args ...string) ([]byte, error) {
 		}
 		return []byte("service = {\n\tstate = running\n\tpid = 4242\n}"), nil
 	case "bootstrap":
+		if f.failBootstrap > 0 {
+			f.failBootstrap--
+			return []byte("Input/output error"), errors.New("exit 5")
+		}
 		f.loaded = true
 	case "bootout":
 		f.loaded = false
@@ -98,5 +106,22 @@ func TestInstallUninstall(t *testing.T) {
 	}
 	if err := m.Uninstall(ctx); err != nil {
 		t.Fatalf("second uninstall: %v", err)
+	}
+}
+
+func TestInstallRetriesBootstrap(t *testing.T) {
+	m, f := newManager(t)
+	m.RetryDelay = time.Millisecond
+	f.failBootstrap = 3
+	if err := m.Install(t.Context(), service.Spec{Exe: "/b", Addr: "a:1", LogFile: filepath.Join(t.TempDir(), "l")}); err != nil {
+		t.Fatal(err)
+	}
+	if !f.loaded {
+		t.Fatal("service not loaded")
+	}
+
+	f.loaded, f.failBootstrap = false, 1000
+	if err := m.Install(t.Context(), service.Spec{Exe: "/b", Addr: "a:1", LogFile: filepath.Join(t.TempDir(), "l")}); err == nil {
+		t.Fatal("expected an error when bootstrap never succeeds")
 	}
 }
