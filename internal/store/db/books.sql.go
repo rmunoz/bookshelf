@@ -348,6 +348,15 @@ func (q *Queries) DeleteToc(ctx context.Context, bookID dbtype.UUID) error {
 	return err
 }
 
+const deleteWish = `-- name: DeleteWish :exec
+DELETE FROM wishes WHERE book_id = ?
+`
+
+func (q *Queries) DeleteWish(ctx context.Context, bookID dbtype.UUID) error {
+	_, err := q.db.ExecContext(ctx, deleteWish, bookID)
+	return err
+}
+
 const findBooksByTitle = `-- name: FindBooksByTitle :many
 SELECT id, title, edition FROM books WHERE title = ? COLLATE NOCASE
 `
@@ -482,6 +491,22 @@ func (q *Queries) GetSeriesByName(ctx context.Context, name string) (Series, err
 	row := q.db.QueryRowContext(ctx, getSeriesByName, name)
 	var i Series
 	err := row.Scan(&i.ID, &i.Name, &i.CreatedAt)
+	return i, err
+}
+
+const getWish = `-- name: GetWish :one
+SELECT book_id, priority, note, added_on FROM wishes WHERE book_id = ?
+`
+
+func (q *Queries) GetWish(ctx context.Context, bookID dbtype.UUID) (Wish, error) {
+	row := q.db.QueryRowContext(ctx, getWish, bookID)
+	var i Wish
+	err := row.Scan(
+		&i.BookID,
+		&i.Priority,
+		&i.Note,
+		&i.AddedOn,
+	)
 	return i, err
 }
 
@@ -968,6 +993,59 @@ func (q *Queries) ListToc(ctx context.Context, bookID dbtype.UUID) ([]TocEntry, 
 		return nil, err
 	}
 	return items, nil
+}
+
+const listWishes = `-- name: ListWishes :many
+SELECT book_id, priority, note, added_on FROM wishes
+`
+
+func (q *Queries) ListWishes(ctx context.Context) ([]Wish, error) {
+	rows, err := q.db.QueryContext(ctx, listWishes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Wish{}
+	for rows.Next() {
+		var i Wish
+		if err := rows.Scan(
+			&i.BookID,
+			&i.Priority,
+			&i.Note,
+			&i.AddedOn,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const saveWish = `-- name: SaveWish :exec
+INSERT INTO wishes (book_id, priority, note, added_on) VALUES (?, ?, ?, ?)
+`
+
+type SaveWishParams struct {
+	BookID   dbtype.UUID
+	Priority string
+	Note     sql.NullString
+	AddedOn  string
+}
+
+func (q *Queries) SaveWish(ctx context.Context, arg SaveWishParams) error {
+	_, err := q.db.ExecContext(ctx, saveWish,
+		arg.BookID,
+		arg.Priority,
+		arg.Note,
+		arg.AddedOn,
+	)
+	return err
 }
 
 const updateBook = `-- name: UpdateBook :exec

@@ -170,6 +170,9 @@ func (s *Service) SavePath(ctx context.Context, in PathInput) (Path, error) {
 				if b, err = s.FindBook(ctx, it.Book); err != nil {
 					return Path{}, fmt.Errorf("step %d, book %q: %w", i+1, it.Book, err)
 				}
+				if b.Wish != nil {
+					return Path{}, fmt.Errorf("step %d: %q is on the wish list, not owned; use a task", i+1, b.Title)
+				}
 				books[it.Book] = b
 			}
 			r := resolvedItem{book: dbtype.Some(dbID(b.ID)), companion: it.Companion, note: it.Note}

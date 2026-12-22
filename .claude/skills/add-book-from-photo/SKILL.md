@@ -60,3 +60,6 @@ agreed new topics → `add_book` per book → `relate_books` for clear relations
 Report the short ids and anything left for review. Then refresh semantic search with `bookshelf embed` (Bash; it embeds only
 new or changed items and takes seconds). If it reports that Ollama is not
 reachable, say so in one line and carry on: text search still works.
+
+Before adding, check the wish list too (`browse` with `wishlist: true`): if the
+book is there, the user bought it — `update_book` with its copies instead.

@@ -38,10 +38,14 @@ WHERE bt.topic_id = sqlc.arg(from_topic_id);
 DELETE FROM book_topics WHERE topic_id = ?;
 
 -- name: CountBooksPerTopic :many
-SELECT topic_id, COUNT(*) AS books FROM book_topics GROUP BY topic_id;
+SELECT topic_id, COUNT(*) AS books FROM book_topics
+WHERE book_id NOT IN (SELECT book_id FROM wishes)
+GROUP BY topic_id;
 
 -- name: CountBooksPerArea :many
-SELECT area_id, COUNT(*) AS books FROM books GROUP BY area_id;
+SELECT area_id, COUNT(*) AS books FROM books
+WHERE id NOT IN (SELECT book_id FROM wishes)
+GROUP BY area_id;
 
 -- name: ListBookIDsForTopic :many
 SELECT book_id FROM book_topics WHERE topic_id = ?;

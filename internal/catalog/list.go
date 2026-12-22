@@ -21,7 +21,13 @@ type Filter struct {
 	// Reading filters by the status of the latest reading; "none" means
 	// books never logged.
 	Reading ReadingStatus `json:"reading,omitempty"`
+	// Wished lists the wish list instead of the library.
+	Wished    bool   `json:"wished,omitempty"`
+	Publisher string `json:"publisher,omitempty"` // case-insensitive substring
 }
+
+// Priorities of a wish, highest first.
+var Priorities = []string{"high", "medium", "low"}
 
 // ListBooks returns book summaries matching f, sorted by title.
 func (s *Service) ListBooks(ctx context.Context, f Filter) ([]BookSummary, error) {
@@ -39,7 +45,9 @@ func (s *Service) ListBooks(ctx context.Context, f Filter) ([]BookSummary, error
 	out := []BookSummary{}
 	for _, b := range all {
 		switch {
-		case f.Area != "" && b.Area != f.Area,
+		case f.Wished != (b.Wish != nil),
+			f.Publisher != "" && !strings.Contains(strings.ToLower(b.Publisher), strings.ToLower(strings.TrimSpace(f.Publisher))),
+			f.Area != "" && b.Area != f.Area,
 			f.Level != "" && b.Level != f.Level,
 			f.Format != "" && !slices.Contains(b.Formats, f.Format),
 			f.NeedsReview && !b.NeedsReview,
@@ -97,6 +105,11 @@ func (s *Service) summaries(ctx context.Context) ([]BookSummary, error) {
 		return nil, err
 	}
 
+	wishes, err := s.st.ListWishes(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	areaSlug := map[dbtype.UUID]string{}
 	for _, a := range areas {
 		areaSlug[a.ID] = a.Slug
@@ -107,7 +120,7 @@ func (s *Service) summaries(ctx context.Context) ([]BookSummary, error) {
 		out[i] = BookSummary{
 			ID: b.ID.UUID, Title: b.Title, Subtitle: b.Subtitle.String, Edition: b.Edition.String,
 			PublishedYear: int(b.PublishedYear.Int64), ISBN13: b.Isbn13.String, Area: areaSlug[b.AreaID], Level: Level(b.Level.String),
-			NeedsReview: b.NeedsReview, Authors: []string{}, Topics: []string{}, Formats: []Format{},
+			NeedsReview: b.NeedsReview, Publisher: b.Publisher.String, Authors: []string{}, Topics: []string{}, Formats: []Format{},
 		}
 		byID[b.ID] = &out[i]
 	}
@@ -124,6 +137,11 @@ func (s *Service) summaries(ctx context.Context) ([]BookSummary, error) {
 	for _, c := range copies {
 		if b := byID[c.BookID]; b != nil && !slices.Contains(b.Formats, Format(c.Format)) {
 			b.Formats = append(b.Formats, Format(c.Format))
+		}
+	}
+	for _, w := range wishes {
+		if b := byID[w.BookID]; b != nil {
+			b.Wish = &Wish{Priority: w.Priority, Note: w.Note.String, AddedOn: w.AddedOn}
 		}
 	}
 	for _, c := range tocCounts {
@@ -160,6 +178,7 @@ func (s *Service) Summary(ctx context.Context, id uuid.UUID) (BookSummary, error
 func SummaryOf(b Book) BookSummary {
 	sum := BookSummary{
 		ID: b.ID, Title: b.Title, Subtitle: b.Subtitle, Edition: b.Edition, PublishedYear: b.PublishedYear, ISBN13: b.ISBN13,
+		Publisher: b.Publisher, Wish: b.Wish,
 		Area: b.Area, Topics: b.Topics, Level: b.Level, NeedsReview: b.NeedsReview,
 		Authors: []string{}, Formats: []Format{},
 	}
@@ -194,6 +213,7 @@ type Stats struct {
 	Topics        int            `json:"topics"`
 	UnusedTopics  int            `json:"unused_topics"`
 	WithoutTopics int            `json:"without_topics"`
+	Wishlist      int            `json:"wishlist"` // not counted in the above
 }
 
 // Stats computes catalog statistics.
@@ -206,8 +226,10 @@ func (s *Service) Stats(ctx context.Context) (Stats, error) {
 	if err != nil {
 		return Stats{}, err
 	}
+	wished := len(books)
+	books = slices.DeleteFunc(books, func(b BookSummary) bool { return b.Wish != nil })
 	st := Stats{
-		Books: len(books), ByArea: map[string]int{}, ByLevel: map[string]int{}, ByFormat: map[string]int{},
+		Wishlist: wished - len(books), Books: len(books), ByArea: map[string]int{}, ByLevel: map[string]int{}, ByFormat: map[string]int{},
 		Topics: len(topics),
 	}
 	for _, b := range books {

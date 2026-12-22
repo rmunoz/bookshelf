@@ -201,6 +201,13 @@ func loadBook(ctx context.Context, q *db.Queries, id uuid.UUID) (Book, error) {
 		}
 	}
 
+	switch w, err := q.GetWish(ctx, row.ID); {
+	case err == nil:
+		b.Wish = &Wish{Priority: w.Priority, Note: w.Note.String, AddedOn: w.AddedOn}
+	case !errors.Is(err, sql.ErrNoRows):
+		return Book{}, err
+	}
+
 	toc, err := q.ListToc(ctx, row.ID)
 	if err != nil {
 		return Book{}, err
@@ -382,6 +389,14 @@ func (s *Service) replaceChildren(ctx context.Context, tx store.Tx, b Book, v va
 		}
 	}
 
+	if err := tx.DeleteWish(ctx, id); err != nil {
+		return err
+	}
+	if w := b.Wish; w != nil {
+		if err := tx.SaveWish(ctx, db.SaveWishParams{BookID: id, Priority: w.Priority, Note: ns(w.Note), AddedOn: w.AddedOn}); err != nil {
+			return err
+		}
+	}
 	if err := tx.DeleteCopies(ctx, id); err != nil {
 		return err
 	}

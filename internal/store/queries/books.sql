@@ -134,3 +134,15 @@ ORDER BY r.kind, b.title;
 
 -- name: ListAllRelations :many
 SELECT from_book_id, to_book_id, kind, note FROM book_relations ORDER BY from_book_id, kind;
+
+-- name: SaveWish :exec
+INSERT INTO wishes (book_id, priority, note, added_on) VALUES (?, ?, ?, ?);
+
+-- name: DeleteWish :exec
+DELETE FROM wishes WHERE book_id = ?;
+
+-- name: GetWish :one
+SELECT * FROM wishes WHERE book_id = ?;
+
+-- name: ListWishes :many
+SELECT * FROM wishes;

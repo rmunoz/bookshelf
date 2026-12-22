@@ -24,6 +24,8 @@ Book references accept a full id, the short id (last 8 characters) or an ISBN.
 
 The user's reading log and notes are kept apart from the catalog: reading_log shows what they are reading, want to read or have finished, and get_notes what they wrote about a book or chapter (in the language they wrote it, with an English rendering for search when it is not English; search also finds their notes). Use them to connect new questions to what they already read. Only call log_reading or add_note when the user asks you to record something.
 
+Books on the wish list are not owned: search, browse and counts leave them out. browse with wishlist=true lists them (check it too before adding a book). In write mode, add_book with a wish object and no copies adds one; update_book with copies marks it bought.
+
 Saved learning paths (ordered steps through chapters of owned books, with progress, also shown in the web UI) are in learning_paths: check them when the user asks what to read next or where they are. Call save_learning_path only after the user has seen the path and agreed, and mark_path_progress only when they say what they finished.
 
 When the user owns a PDF of a book and wants to go into a chapter or section (explain it, work through it, check a definition), call locate_in_pdf and read just those pages of the file with your file reading tool; do not read whole books. To find where a concept is actually discussed inside the PDFs (not just in titles and chapter names), call search_pages: it matches the text of every indexed PDF page and returns the PDF page, printed page and section, ready to read.`
@@ -262,6 +264,8 @@ type browseIn struct {
 	Text        string `json:"text,omitempty" jsonschema:"substring of title, subtitle or author"`
 	NeedsReview bool   `json:"needs_review,omitempty" jsonschema:"only books flagged for review"`
 	Reading     string `json:"reading,omitempty" jsonschema:"latest reading status: want, reading, finished, abandoned, reference, or none"`
+	Wishlist    bool   `json:"wishlist,omitempty" jsonschema:"list the wish list (books not owned) instead of the library"`
+	Publisher   string `json:"publisher,omitempty" jsonschema:"substring of the publisher name"`
 	Limit       int    `json:"limit,omitempty" jsonschema:"page size (default 50)"`
 	Offset      int    `json:"offset,omitempty" jsonschema:"items to skip"`
 }
@@ -270,6 +274,7 @@ func (h *handlers) browse(ctx context.Context, _ *mcp.CallToolRequest, in browse
 	books, err := h.svc.ListBooks(ctx, catalog.Filter{
 		Area: in.Area, Topic: in.Topic, Level: catalog.Level(in.Level), Format: catalog.Format(in.Format),
 		Text: in.Text, NeedsReview: in.NeedsReview, Reading: catalog.ReadingStatus(in.Reading),
+		Wished: in.Wishlist, Publisher: in.Publisher,
 	})
 	if err != nil {
 		return nil, nil, err
