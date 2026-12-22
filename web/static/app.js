@@ -103,6 +103,7 @@ function card(b, extra = raw("")) {
 function sidebar(f) {
   const areas = state.taxonomy.areas.filter((a) => a.books > 0 || a.slug === f.area);
   const link = (patch) => `#/${query({ ...f, ...patch })}`;
+  const total = areas.reduce((sum, a) => sum + a.books, 0);
   const tree = (ts) => html`<ul>${ts.map((t) => html`<li>
       <a href="${link({ topic: t.slug === f.topic ? "" : t.slug })}" class="${t.slug === f.topic ? "on" : ""}">${t.name}<span class="count">${topicTotal(t) || ""}</span></a>
       ${t.children?.length ? tree(t.children) : ""}
@@ -114,7 +115,7 @@ function sidebar(f) {
   return html`<aside class="sidebar">
     <h3>Areas</h3>
     <ul class="side-list">
-      <li><a href="${link({ area: "", topic: "" })}" class="${!f.area ? "on" : ""}">All areas</a></li>
+      <li><a href="${link({ area: "", topic: "" })}" class="${!f.area ? "on" : ""}">All areas<span class="count">${total}</span></a></li>
       ${areas.map((a) => html`<li><a href="${link({ area: a.slug === f.area ? "" : a.slug, topic: "" })}" class="${a.slug === f.area ? "on" : ""}"><span class="dot" style="background:${raw(areaColor(a.slug))}"></span>${a.name}<span class="count">${a.books}</span></a></li>`)}
     </ul>
     ${byArea.map(([a, ts]) => html`<h3>${f.area ? "Topics" : areaName(a)}</h3><div class="side-list">${tree(ts)}</div>`)}
