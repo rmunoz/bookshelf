@@ -33,3 +33,11 @@ Prices are not stored: use the ones the user gives.
 
 `update_book` with `copies` (and `page_offset` for a PDF, see
 `add-book-from-pdf`). The wish is removed. Offer to add it to a learning path.
+
+## Priority
+
+When adding a wish, propose the priority and say why: the path gap or step it
+would serve (see "When something new arrives" in the `learning-path` skill) and
+how much it repeats owned books. The user decides; put the reason in the note.
+After a path changes, check whether any wish deserves a different priority and
+suggest it.

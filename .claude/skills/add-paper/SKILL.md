@@ -37,3 +37,10 @@ abstract. Then:
 Offer to add it where the reader is ready for it: read the path with
 `learning_paths`, then `save_learning_path` with the whole path and the new item
 (no `entry` for the whole paper).
+
+## After adding
+
+- **Books:** always look for the owned books that teach what the paper covers
+  (`search`, `get_toc`) and propose `companion` links (`relate_books`) for the
+  closest one or two, so each book's page shows its papers.
+- **Paths:** follow "When something new arrives" in the `learning-path` skill.
