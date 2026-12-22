@@ -188,3 +188,10 @@ type Topic struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
+
+type Wish struct {
+	BookID   dbtype.UUID
+	Priority string
+	Note     sql.NullString
+	AddedOn  string
+}

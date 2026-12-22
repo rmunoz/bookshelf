@@ -153,7 +153,7 @@ func (s *Service) RelatedBooks(ctx context.Context, id uuid.UUID, limit int) ([]
 
 	out := []RelatedBook{}
 	for _, b := range books {
-		if b.ID == id {
+		if b.ID == id || b.Wish != nil {
 			continue
 		}
 		rb := RelatedBook{Book: b, Score: ix.similarity(me.Topics, b.Topics), Relations: explicit[b.ID]}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"uuid"
 
 	"github.com/rmunoz/bookshelf/internal/store/db"
@@ -180,7 +181,25 @@ func (s *Service) validate(ctx context.Context, q *db.Queries, b *Book, create b
 			warn("%s copy has neither file_path nor url", c.Format)
 		}
 	}
-	if len(b.Copies) == 0 {
+	if w := b.Wish; w != nil {
+		w.Priority = strings.ToLower(strings.TrimSpace(w.Priority))
+		if w.Priority == "" {
+			w.Priority = "medium"
+		}
+		if !slices.Contains(Priorities, w.Priority) {
+			bad("wish: invalid priority %q (high, medium, low)", w.Priority)
+		}
+		if w.AddedOn == "" {
+			w.AddedOn = s.now().Format(time.DateOnly)
+		}
+		if !dateRE.MatchString(w.AddedOn) {
+			bad("wish: added_on %q: want YYYY-MM-DD or YYYY-MM", w.AddedOn)
+		}
+		if len(b.Copies) > 0 {
+			b.Wish = nil
+			warn("the book has a copy: removed from the wish list")
+		}
+	} else if len(b.Copies) == 0 {
 		warn("book has no copies (physical or digital)")
 	}
 

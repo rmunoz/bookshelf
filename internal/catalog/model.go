@@ -72,7 +72,10 @@ type Book struct {
 	Prerequisites string        `json:"prerequisites,omitempty"`
 	Series        *SeriesRef    `json:"series,omitempty"`
 	Copies        []Copy        `json:"copies"`
-	TOC           []TOCEntry    `json:"toc,omitempty"`
+	// Wish marks a book the user does not own and may buy. Adding a copy
+	// removes it.
+	Wish *Wish      `json:"wish,omitempty"`
+	TOC  []TOCEntry `json:"toc,omitempty"`
 	// Relations are the outgoing edges of this book. Saving a document
 	// replaces all of them.
 	Relations   []Relation `json:"relations,omitempty"`
@@ -96,6 +99,13 @@ type Contributor struct {
 type SeriesRef struct {
 	Name     string  `json:"name"`
 	Position float64 `json:"position,omitzero"`
+}
+
+// Wish is a place on the wish list.
+type Wish struct {
+	Priority string `json:"priority,omitempty"` // high, medium (default), low
+	Note     string `json:"note,omitempty"`     // why it is wanted
+	AddedOn  string `json:"added_on,omitempty"` // YYYY-MM-DD or YYYY-MM; default today
 }
 
 // Copy is something owned of a book.
@@ -145,8 +155,10 @@ type BookSummary struct {
 	TOCEntries    int       `json:"toc_entries"`
 	NeedsReview   bool      `json:"needs_review,omitzero"`
 	// Usage, from the user's reading log (not part of the catalog).
-	Reading ReadingStatus `json:"reading,omitempty"` // status of the latest reading
-	Notes   int           `json:"notes,omitzero"`
+	Reading   ReadingStatus `json:"reading,omitempty"` // status of the latest reading
+	Notes     int           `json:"notes,omitzero"`
+	Publisher string        `json:"publisher,omitempty"`
+	Wish      *Wish         `json:"wish,omitempty"`
 }
 
 // Area is a top-level field of knowledge. The set is small and closed.

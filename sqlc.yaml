@@ -9,6 +9,7 @@ sql:
       - internal/store/migrations/00007_pdf_index.sql
       - internal/store/migrations/00009_notes_lang.sql
       - internal/store/migrations/00011_learning_paths.sql
+      - internal/store/migrations/00012_wishlist.sql
     queries: internal/store/queries
     gen:
       go:

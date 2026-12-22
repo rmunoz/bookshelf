@@ -4,6 +4,7 @@
 //   #/graph                  library graph (?area=&topic=&mode=topics|books)
 //   #/search?q=              full-text search
 //   #/reading                reading log and recent notes
+//   #/wishlist?publisher=    books to maybe buy
 //   #/paths, #/path/<id>     saved learning paths and their progress
 import { renderGraph, legend, RELATION_KINDS } from "./graph.js";
 
@@ -184,7 +185,7 @@ async function bookView(id) {
   const facts = [
     ["Edition", b.edition], ["Published", [b.publisher, b.published_year].filter(Boolean).join(", ")],
     ["Pages", b.page_count], ["ISBN", b.isbn13 || b.isbn10], ["Series", b.series ? `${b.series.name}${b.series.position ? ` #${b.series.position}` : ""}` : ""],
-    ["Owned", [...new Set(b.copies.map((c) => c.format))].join(", ") || "—"], ["Language", b.language && b.language !== "en" ? b.language : ""],
+    ["Owned", [...new Set(b.copies.map((c) => c.format))].join(", ") || (b.wish ? "No: on your wish list" : "—")], ["Language", b.language && b.language !== "en" ? b.language : ""],
   ].filter(([, v]) => v);
   const topics = b.topics.map((t, i) => html`<a class="chip ${i === 0 ? "primary" : ""}" href="#/${query({ topic: t })}" title="${topicPath(t).map((x) => x.name).join(" › ")}">${topicName(t)}</a>`);
   const tocCount = (es) => es.reduce((n, e) => n + 1 + tocCount(e.children || []), 0);
@@ -294,6 +295,23 @@ async function readingView() {
     <section class="col"><h2>Recent notes</h2>
       ${notes.length ? html`<div class="notes">${notes.map((n) => noteCard(n, true))}</div>` : html`<p class="muted">No notes yet: bookshelf notes add <book> [--entry 3.2] <text></p>`}
     </section>`);
+}
+
+// ---------- wish list
+
+const PRIORITIES = ["high", "medium", "low"];
+
+async function wishlistView(params) {
+  const publisher = params.get("publisher") || "";
+  const { books: all } = await api(`books${query({ wished: "true" })}`);
+  const publishers = [...new Set(all.map((b) => b.publisher).filter(Boolean))].sort();
+  const books = all.filter((b) => !publisher || b.publisher === publisher)
+    .sort((x, y) => PRIORITIES.indexOf(x.wish.priority) - PRIORITIES.indexOf(y.wish.priority) || x.title.localeCompare(y.title));
+  show(html`<div class="page-head"><h1>Wish list</h1><span class="muted">${plural(books.length, "book")}</span></div>
+    ${publishers.length > 1 ? html`<div class="chips">${publishers.map((p) => html`<a class="chip ${p === publisher ? "on" : ""}" href="#/wishlist${p === publisher ? "" : query({ publisher: p })}">${p}</a>`)}</div>` : ""}
+    ${books.length ? html`<section class="section"><div class="shelf">${books.map((b) => card(b, html`<div class="why">
+        <span class="badge">${b.wish.priority} priority</span>${b.publisher ? html` <span class="muted">${b.publisher}</span>` : ""}
+        ${b.wish.note ? html`<div class="muted">${b.wish.note}</div>` : ""}</div>`))}</div></section>` : html`<div class="empty">Nothing on the wish list. Ask Claude to add a book you are thinking of buying.</div>`}`);
 }
 
 // ---------- learning paths
@@ -486,7 +504,7 @@ async function route() {
   const params = new URLSearchParams(qs || "");
   const parts = (path || "/").split("/").filter(Boolean);
   document.querySelectorAll("[data-nav]").forEach((a) =>
-    a.classList.toggle("active", a.dataset.nav === (["graph", "reading", "paths"].includes(parts[0]) ? parts[0] : parts[0] === "path" ? "paths" : parts[0] ? "" : "library")));
+    a.classList.toggle("active", a.dataset.nav === (["graph", "reading", "paths", "wishlist"].includes(parts[0]) ? parts[0] : parts[0] === "path" ? "paths" : parts[0] ? "" : "library")));
   try {
     if (!state.taxonomy) await loadTaxonomy();
     switch (parts[0]) {
@@ -497,6 +515,7 @@ async function route() {
       case "pdf": return await pdfView(decodeURIComponent(parts[1] || ""), params);
       case "reading": return await readingView();
       case "paths": return await pathsView();
+      case "wishlist": return await wishlistView(params);
       case "path": return await pathView(decodeURIComponent(parts[1] || ""));
       default: show(html`<div class="empty">Page not found.</div>`);
     }
