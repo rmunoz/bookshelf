@@ -24,6 +24,8 @@ Book references accept a full id, the short id (last 8 characters) or an ISBN.
 
 The user's reading log and notes are kept apart from the catalog: reading_log shows what they are reading, want to read or have finished, and get_notes what they wrote about a book or chapter (in the language they wrote it, with an English rendering for search when it is not English; search also finds their notes). Use them to connect new questions to what they already read. Only call log_reading or add_note when the user asks you to record something.
 
+Scientific papers are entries with a paper object: search covers them, browse and counts list books unless papers=true. A paper can be a learning path item.
+
 Books on the wish list are not owned: search, browse and counts leave them out. browse with wishlist=true lists them (check it too before adding a book). In write mode, add_book with a wish object and no copies adds one; update_book with copies marks it bought.
 
 Saved learning paths (ordered steps through chapters of owned books, with progress, also shown in the web UI) are in learning_paths: check them when the user asks what to read next or where they are. Call save_learning_path only after the user has seen the path and agreed, and mark_path_progress only when they say what they finished.
@@ -36,9 +38,10 @@ Write tools are enabled (intake and curation session). Always reuse existing top
 
 // Options configures the server.
 type Options struct {
-	Version string
-	Write   bool   // expose write tools
-	PDFRoot string // resolves relative PDF paths (pdf_root in config.toml)
+	Version    string
+	Write      bool   // expose write tools
+	PDFRoot    string // resolves relative PDF paths (pdf_root in config.toml)
+	PapersRoot string // second folder for scan_library
 }
 
 // New builds the MCP server.
@@ -48,7 +51,7 @@ func New(svc *catalog.Service, o Options) *mcp.Server {
 		instr += writeInstructions
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "bookshelf", Version: o.Version}, &mcp.ServerOptions{Instructions: instr})
-	h := &handlers{svc: svc, lookup: lookup.New(), pdfRoot: o.PDFRoot}
+	h := &handlers{svc: svc, lookup: lookup.New(), pdfRoot: o.PDFRoot, papersRoot: o.PapersRoot}
 
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	mcp.AddTool(s, &mcp.Tool{
@@ -103,7 +106,7 @@ func New(svc *catalog.Service, o Options) *mcp.Server {
 	}, h.searchPages)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "scan_library",
-		Description: "Compare the user's PDF folder (pdf_root) with the catalog: PDFs not in the catalog yet (candidates for add-book-from-pdf), registered files that moved or went missing, and PDF copies not indexed for search_pages. Read-only.",
+		Description: "Compare the user's PDF folders (books and papers) with the catalog: PDFs not in the catalog yet (candidates for add-book-from-pdf), registered files that moved or went missing, and PDF copies not indexed for search_pages. Read-only.",
 		Annotations: readOnly,
 	}, h.scanLibrary)
 	// Usage writes touch only the reading log and notes, never the catalog.
@@ -174,9 +177,10 @@ func result(v any) (*mcp.CallToolResult, any, error) {
 }
 
 type handlers struct {
-	svc     *catalog.Service
-	lookup  *lookup.Client
-	pdfRoot string
+	svc        *catalog.Service
+	lookup     *lookup.Client
+	pdfRoot    string
+	papersRoot string
 }
 
 // --- read tools ------------------------------------------------------------
@@ -266,12 +270,18 @@ type browseIn struct {
 	Reading     string `json:"reading,omitempty" jsonschema:"latest reading status: want, reading, finished, abandoned, reference, or none"`
 	Wishlist    bool   `json:"wishlist,omitempty" jsonschema:"list the wish list (books not owned) instead of the library"`
 	Publisher   string `json:"publisher,omitempty" jsonschema:"substring of the publisher name"`
+	Papers      bool   `json:"papers,omitempty" jsonschema:"list the scientific papers instead of the books"`
 	Limit       int    `json:"limit,omitempty" jsonschema:"page size (default 50)"`
 	Offset      int    `json:"offset,omitempty" jsonschema:"items to skip"`
 }
 
 func (h *handlers) browse(ctx context.Context, _ *mcp.CallToolRequest, in browseIn) (*mcp.CallToolResult, any, error) {
+	kind := ""
+	if in.Papers {
+		kind = catalog.KindPaper
+	}
 	books, err := h.svc.ListBooks(ctx, catalog.Filter{
+		Kind: kind,
 		Area: in.Area, Topic: in.Topic, Level: catalog.Level(in.Level), Format: catalog.Format(in.Format),
 		Text: in.Text, NeedsReview: in.NeedsReview, Reading: catalog.ReadingStatus(in.Reading),
 		Wished: in.Wishlist, Publisher: in.Publisher,
@@ -412,7 +422,7 @@ func (h *handlers) searchPages(ctx context.Context, _ *mcp.CallToolRequest, in s
 }
 
 func (h *handlers) scanLibrary(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-	rep, err := h.svc.ScanLibrary(ctx, h.pdfRoot)
+	rep, err := h.svc.ScanLibrary(ctx, h.pdfRoot, h.papersRoot)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -157,6 +157,7 @@ func filterFrom(r *http.Request) catalog.Filter {
 		Reading:     catalog.ReadingStatus(q.Get("reading")),
 		Wished:      q.Get("wished") == "true",
 		Publisher:   q.Get("publisher"),
+		Kind:        q.Get("kind"),
 	}
 }
 

@@ -117,6 +117,14 @@ type Note struct {
 	Page       sql.NullInt64
 }
 
+type Paper struct {
+	BookID dbtype.UUID
+	Venue  sql.NullString
+	Doi    sql.NullString
+	Arxiv  sql.NullString
+	Eprint sql.NullString
+}
+
 type PathItem struct {
 	ID         dbtype.UUID
 	StepID     dbtype.UUID

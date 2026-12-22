@@ -108,6 +108,9 @@ func (s *Service) SearchDetailed(ctx context.Context, o SearchOptions) (SearchRe
 	if o.EntriesPerBook <= 0 {
 		o.EntriesPerBook = 5
 	}
+	if o.Filter.Kind == "" {
+		o.Filter.Kind = KindAny // search looks at papers too
+	}
 	allowed, err := s.ListBooks(ctx, o.Filter)
 	if err != nil {
 		return resp, err

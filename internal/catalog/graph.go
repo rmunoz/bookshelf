@@ -156,6 +156,10 @@ func (s *Service) RelatedBooks(ctx context.Context, id uuid.UUID, limit int) ([]
 		if b.ID == id || b.Wish != nil {
 			continue
 		}
+		// A book's neighbors are books, and papers only when related to it.
+		if b.Paper != nil && me.Paper == nil && len(explicit[b.ID]) == 0 {
+			continue
+		}
 		rb := RelatedBook{Book: b, Score: ix.similarity(me.Topics, b.Topics), Relations: explicit[b.ID]}
 		if len(rb.Relations) > 0 {
 			rb.Score += explicitRelBonus

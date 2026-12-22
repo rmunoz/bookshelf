@@ -208,6 +208,13 @@ func loadBook(ctx context.Context, q *db.Queries, id uuid.UUID) (Book, error) {
 		return Book{}, err
 	}
 
+	switch p, err := q.GetPaper(ctx, row.ID); {
+	case err == nil:
+		b.Paper = paperFrom(p)
+	case !errors.Is(err, sql.ErrNoRows):
+		return Book{}, err
+	}
+
 	toc, err := q.ListToc(ctx, row.ID)
 	if err != nil {
 		return Book{}, err
@@ -229,6 +236,10 @@ func loadBook(ctx context.Context, q *db.Queries, id uuid.UUID) (Book, error) {
 		b.IncomingRelations = append(b.IncomingRelations, Relation{Kind: RelationKind(r.Kind), BookID: r.BookID.UUID, Note: r.Note.String, Title: r.Title})
 	}
 	return b, nil
+}
+
+func paperFrom(p db.Paper) *Paper {
+	return &Paper{Venue: p.Venue.String, DOI: p.Doi.String, ArXiv: p.Arxiv.String, EPrint: p.Eprint.String}
 }
 
 // buildTOCTree turns pre-ordered flat entries into a tree.
@@ -389,6 +400,14 @@ func (s *Service) replaceChildren(ctx context.Context, tx store.Tx, b Book, v va
 		}
 	}
 
+	if err := tx.DeletePaper(ctx, id); err != nil {
+		return err
+	}
+	if p := b.Paper; p != nil {
+		if err := tx.SavePaper(ctx, db.SavePaperParams{BookID: id, Venue: ns(p.Venue), Doi: ns(p.DOI), Arxiv: ns(p.ArXiv), Eprint: ns(p.EPrint)}); err != nil {
+			return err
+		}
+	}
 	if err := tx.DeleteWish(ctx, id); err != nil {
 		return err
 	}

@@ -32,7 +32,7 @@ Set the folder with pdf_root in ~/.config/bookshelf/config.toml.`,
 			if err != nil {
 				return err
 			}
-			rep, err := svc.ScanLibrary(cmd.Context(), cfg.PDFRoot)
+			rep, err := svc.ScanLibrary(cmd.Context(), cfg.PDFRoot, cfg.Papers())
 			if err != nil {
 				return err
 			}

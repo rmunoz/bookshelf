@@ -32,7 +32,7 @@ func (q *Queries) CopyBookTopics(ctx context.Context, arg CopyBookTopicsParams) 
 
 const countBooksPerArea = `-- name: CountBooksPerArea :many
 SELECT area_id, COUNT(*) AS books FROM books
-WHERE id NOT IN (SELECT book_id FROM wishes)
+WHERE id NOT IN (SELECT book_id FROM wishes) AND id NOT IN (SELECT book_id FROM papers)
 GROUP BY area_id
 `
 
@@ -66,7 +66,7 @@ func (q *Queries) CountBooksPerArea(ctx context.Context) ([]CountBooksPerAreaRow
 
 const countBooksPerTopic = `-- name: CountBooksPerTopic :many
 SELECT topic_id, COUNT(*) AS books FROM book_topics
-WHERE book_id NOT IN (SELECT book_id FROM wishes)
+WHERE book_id NOT IN (SELECT book_id FROM wishes) AND book_id NOT IN (SELECT book_id FROM papers)
 GROUP BY topic_id
 `
 

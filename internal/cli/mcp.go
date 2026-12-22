@@ -31,7 +31,7 @@ sessions.`,
 			if err != nil {
 				return err
 			}
-			return mcpserver.Run(cmd.Context(), svc, mcpserver.Options{Version: Version, Write: write, PDFRoot: cfg.PDFRoot})
+			return mcpserver.Run(cmd.Context(), svc, mcpserver.Options{Version: Version, Write: write, PDFRoot: cfg.PDFRoot, PapersRoot: cfg.Papers()})
 		},
 	}
 	cmd.Flags().BoolVar(&write, "write", false, "expose write tools")

@@ -67,6 +67,11 @@ fixes, the Makefile builds the version from `git describe`), push it
 the binary and restarts the web UI service (`bookshelf service install`).
 Verify with `bookshelf --version` and `bookshelf service status`.
 
+## Papers
+
+Scientific papers are catalog entries with a `paper` object; their PDFs live in
+`~/Papers` (`papers_root`), added with the `add-paper` skill.
+
 ## Web UI
 
 `web/static` is embedded in the binary: after editing it, `go install

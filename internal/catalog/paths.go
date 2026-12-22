@@ -91,6 +91,7 @@ type PathItem struct {
 	// PDFPage is where the entry starts in the user's PDF, when there is one
 	// with a known page offset.
 	PDFPage   int    `json:"pdf_page,omitzero"`
+	Paper     bool   `json:"paper,omitempty"`
 	Companion bool   `json:"companion,omitempty"`
 	Note      string `json:"note,omitempty"`
 	DoneOn    string `json:"done_on,omitempty"`
@@ -357,7 +358,7 @@ func (s *Service) loadPath(ctx context.Context, row db.LearningPath, books map[u
 
 // fillFromBook adds the book, chapter and pages an item reads.
 func fillFromBook(it *PathItem, b Book, entry dbtype.NullUUID) {
-	it.BookID, it.BookTitle = b.ID, b.Title
+	it.BookID, it.BookTitle, it.Paper = b.ID, b.Title, b.Paper != nil
 	if entry.Valid {
 		// An entry dropped from the TOC reads as the whole book.
 		if e, ok := entryIndex(b.TOC)[entry.UUID.UUID]; ok {
@@ -372,6 +373,9 @@ func fillFromBook(it *PathItem, b Book, entry dbtype.NullUUID) {
 		if off := b.Copies[i].PageOffset; off != nil && it.PageStart > 0 {
 			it.PDFPage = it.PageStart + *off
 		}
+	}
+	if it.Paper && !entry.Valid && slices.ContainsFunc(b.Copies, func(c Copy) bool { return c.Format == FormatPDF && c.FilePath != "" }) {
+		it.PDFPage = 1 // a whole paper opens at its first page
 	}
 }
 

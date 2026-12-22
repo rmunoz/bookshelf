@@ -5,6 +5,7 @@
 //   #/search?q=              full-text search
 //   #/reading                reading log and recent notes
 //   #/wishlist?publisher=    books to maybe buy
+//   #/papers                 scientific papers
 //   #/paths, #/path/<id>     saved learning paths and their progress
 import { renderGraph, legend, RELATION_KINDS } from "./graph.js";
 
@@ -184,6 +185,7 @@ async function bookView(id) {
   const authors = b.authors.map((a) => (a.role && a.role !== "author" ? `${a.name} (${a.role})` : a.name)).join(", ");
   const facts = [
     ["Edition", b.edition], ["Published", [b.publisher, b.published_year].filter(Boolean).join(", ")],
+    ["Venue", b.paper?.venue], ["DOI", b.paper?.doi], ["arXiv", b.paper?.arxiv], ["ePrint", b.paper?.eprint],
     ["Pages", b.page_count], ["ISBN", b.isbn13 || b.isbn10], ["Series", b.series ? `${b.series.name}${b.series.position ? ` #${b.series.position}` : ""}` : ""],
     ["Owned", [...new Set(b.copies.map((c) => c.format))].join(", ") || (b.wish ? "No: on your wish list" : "—")], ["Language", b.language && b.language !== "en" ? b.language : ""],
   ].filter(([, v]) => v);
@@ -194,7 +196,8 @@ async function bookView(id) {
     <div class="book-side">
       ${cover(b, true)}
       <dl class="facts">${facts.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl>
-      ${b.source_url ? html`<a class="btn" href="${b.source_url}" target="_blank" rel="noopener noreferrer">Publisher page ↗</a>` : ""}
+      ${b.paper && b.copies.some((c) => c.format === "pdf") ? html`<a class="btn" href="#/pdf/${b.id}?page=1">Read PDF</a>` : ""}
+      ${b.source_url ? html`<a class="btn" href="${b.source_url}" target="_blank" rel="noopener noreferrer">${b.paper ? "Source" : "Publisher page"} ↗</a>` : ""}
     </div>
     <div>
       <div class="crumbs"><a href="#/${query({ area: b.area })}">${areaName(b.area)}</a></div>
@@ -297,6 +300,14 @@ async function readingView() {
     </section>`);
 }
 
+// ---------- papers
+
+async function papersView() {
+  const { books } = await api(`books${query({ kind: "paper" })}`);
+  show(html`<div class="page-head"><h1>Papers</h1><span class="muted">${plural(books.length, "paper")}</span></div>
+    ${books.length ? html`<div class="shelf">${books.map((b) => card(b, b.paper.venue ? html`<div class="why muted">${b.paper.venue}</div>` : raw("")))}</div>` : html`<div class="empty">No papers yet. Put a PDF in your papers folder and ask Claude to add it.</div>`}`);
+}
+
 // ---------- wish list
 
 const PRIORITIES = ["high", "medium", "low"];
@@ -324,13 +335,13 @@ function itemText(it) {
   }
   const entry = [it.entry_label, it.entry_title].filter(Boolean).join(" ");
   const chapter = entry && it.pdf_page ? html`<a href="${pdfHref(it)}" title="Open in the PDF">${entry}</a>` : entry;
-  return html`<span><a href="#/book/${it.book_id}">${it.book_title}</a>${entry ? html` · ${chapter}` : ""}</span>`;
+  return html`<span>${it.paper ? html`<span class="badge">paper</span> ` : ""}<a href="#/book/${it.book_id}">${it.book_title}</a>${entry ? html` · ${chapter}` : ""}</span>`;
 }
 
-const pdfHref = (it) => `#/pdf/${it.book_id}?page=${it.pdf_page}&printed=${it.page_start}`;
+const pdfHref = (it) => `#/pdf/${it.book_id}?page=${it.pdf_page}${it.page_start ? `&printed=${it.page_start}` : ""}`;
 
 function itemPages(it) {
-  if (!it.page_start) return "";
+  if (!it.page_start) return it.paper && it.pdf_page ? html`<a href="${pdfHref(it)}" title="Open the paper">PDF ↗</a>` : "";
   const pages = it.page_end && it.page_end !== it.page_start ? `pp. ${it.page_start}–${it.page_end}` : `p. ${it.page_start}`;
   return it.pdf_page ? html`<a href="${pdfHref(it)}" title="Open in the PDF">${pages} ↗</a>` : pages;
 }
@@ -504,7 +515,7 @@ async function route() {
   const params = new URLSearchParams(qs || "");
   const parts = (path || "/").split("/").filter(Boolean);
   document.querySelectorAll("[data-nav]").forEach((a) =>
-    a.classList.toggle("active", a.dataset.nav === (["graph", "reading", "paths", "wishlist"].includes(parts[0]) ? parts[0] : parts[0] === "path" ? "paths" : parts[0] ? "" : "library")));
+    a.classList.toggle("active", a.dataset.nav === (["graph", "reading", "paths", "wishlist", "papers"].includes(parts[0]) ? parts[0] : parts[0] === "path" ? "paths" : parts[0] ? "" : "library")));
   try {
     if (!state.taxonomy) await loadTaxonomy();
     switch (parts[0]) {
@@ -516,6 +527,7 @@ async function route() {
       case "reading": return await readingView();
       case "paths": return await pathsView();
       case "wishlist": return await wishlistView(params);
+      case "papers": return await papersView();
       case "path": return await pathView(decodeURIComponent(parts[1] || ""));
       default: show(html`<div class="empty">Page not found.</div>`);
     }
