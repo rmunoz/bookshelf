@@ -9,7 +9,8 @@ Goal: a realistic, ordered plan that uses the books the user already owns,
 down to chapters and pages, and is honest about gaps. Talk to the user in
 their language; book and chapter titles stay as in the catalog (English).
 
-Use the `bookshelf` MCP server (read-only is enough).
+Use the `bookshelf` MCP server (read-only is enough to build a path). Saved
+paths are listed by `learning_paths`; check them before building a new one.
 
 ## 1. Understand the goal
 
@@ -69,5 +70,19 @@ Gaps: compact operators beyond Kreyszig 8 → e.g. Conway, A Course in Functiona
 Analysis (not owned)
 ```
 
-Keep it in chat unless the user asks for it as a document or file. Offer to
+Show it in chat, then offer to save it so it can be followed in the web UI.
+
+## 6. Save and follow
+
+- Save only after the user agrees: `save_learning_path`. One item per chapter
+  or section (entry **ids** from `get_toc`, since labels such as "§1" repeat),
+  extra reading with `companion: true`, and anything outside the library
+  (exercise sites, standards, a project to write) as a `task` with its `url`.
+- To change a saved path, read it, then send it whole with its `id`; items
+  that stay keep their progress.
+- "Where am I?" / "what next?": `learning_paths`.
+- When the user says they finished something: `mark_path_progress` with the
+  item ids or step number, and confirm what was ticked.
+
+Offer to
 log the path's first book as "reading" (`log_reading`) only if the user wants.

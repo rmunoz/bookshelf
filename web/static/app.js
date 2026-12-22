@@ -4,6 +4,7 @@
 //   #/graph                  library graph (?area=&topic=&mode=topics|books)
 //   #/search?q=              full-text search
 //   #/reading                reading log and recent notes
+//   #/paths, #/path/<id>     saved learning paths and their progress
 import { renderGraph, legend, RELATION_KINDS } from "./graph.js";
 
 const app = document.getElementById("app");
@@ -295,6 +296,60 @@ async function readingView() {
     </section>`);
 }
 
+// ---------- learning paths
+
+const progressBar = (done, total) => html`<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><span style="width:${total ? Math.round((100 * done) / total) : 0}%"></span></div>`;
+
+function itemText(it) {
+  if (it.task) {
+    return it.url ? html`<a href="${it.url}" target="_blank" rel="noopener noreferrer">${it.task} ↗</a>` : html`<span>${it.task}</span>`;
+  }
+  const entry = [it.entry_label, it.entry_title].filter(Boolean).join(" ");
+  return html`<span><a href="#/book/${it.book_id}">${it.book_title}</a>${entry ? ` · ${entry}` : ""}</span>`;
+}
+
+function itemPages(it) {
+  if (!it.page_start) return "";
+  const pages = it.page_end && it.page_end !== it.page_start ? `pp. ${it.page_start}–${it.page_end}` : `p. ${it.page_start}`;
+  return it.pdf_page ? html`<a href="#/pdf/${it.book_id}?page=${it.pdf_page}&printed=${it.page_start}" title="Open in the PDF">${pages} ↗</a>` : pages;
+}
+
+async function pathsView() {
+  const { paths } = await api("paths");
+  show(html`<div class="page-head"><h1>Learning paths</h1><span class="muted">${plural(paths.length, "path")}</span></div>
+    ${paths.length ? html`<div class="paths">${paths.map((p) => html`<a class="panel path-card" href="#/path/${p.id}">
+        <h2>${p.title}</h2>
+        ${p.goal ? html`<p class="muted">${p.goal}</p>` : ""}
+        ${progressBar(p.done, p.total)}
+        <div class="muted">${p.done} of ${p.total} done</div>
+        ${p.next ? html`<div><strong>Next:</strong> ${p.next.task || [p.next.book_title, p.next.entry_label, p.next.entry_title].filter(Boolean).join(" · ")}</div>` : html`<div>✓ Complete</div>`}
+      </a>`)}</div>` : html`<div class="empty">No learning paths yet. Ask Claude for one and have it saved.</div>`}`);
+}
+
+async function pathView(ref) {
+  const p = await api(`paths/${encodeURIComponent(ref)}`);
+  document.title = `${p.title} · bookshelf`;
+  const item = (it) => html`<li class="${it.done_on ? "done" : ""} ${it.id === p.next?.id ? "next" : ""}">
+      <span class="mark" title="${it.done_on ? `Done ${it.done_on}` : "Pending"}">${it.done_on ? "✓" : "○"}</span>
+      <div>${itemText(it)}${it.companion ? html` <span class="badge">optional</span>` : ""}${it.id === p.next?.id ? html` <span class="badge">next up</span>` : ""}
+        ${it.note ? html`<div class="muted">${it.note}</div>` : ""}</div>
+      <span class="page">${itemPages(it)}</span>
+    </li>`;
+  show(html`<article class="path">
+    <div class="crumbs"><a href="#/paths">Learning paths</a></div>
+    <h1>${p.title}</h1>
+    ${p.goal ? html`<p class="prose">${p.goal}</p>` : ""}
+    ${progressBar(p.done, p.total)}
+    <p class="muted">${p.done} of ${p.total} done · to tick something off, tell Claude what you finished</p>
+    ${p.steps.map((st) => html`<section class="section">
+      <h2>${st.number}. ${st.title} <span class="muted step-meta">${[st.estimate, st.total ? `${st.done}/${st.total}` : ""].filter(Boolean).join(" · ")}</span></h2>
+      ${st.goal ? html`<p class="muted">${st.goal}</p>` : ""}
+      <ul class="panel path-items">${st.items.map(item)}</ul>
+    </section>`)}
+    ${p.gaps?.length ? html`<section class="section"><h2>Gaps</h2><ul>${p.gaps.map((g) => html`<li>${g}</li>`)}</ul></section>` : ""}
+  </article>`);
+}
+
 // ---------- graph
 
 async function graphView(params) {
@@ -428,7 +483,7 @@ async function route() {
   const params = new URLSearchParams(qs || "");
   const parts = (path || "/").split("/").filter(Boolean);
   document.querySelectorAll("[data-nav]").forEach((a) =>
-    a.classList.toggle("active", a.dataset.nav === (["graph", "reading"].includes(parts[0]) ? parts[0] : parts[0] ? "" : "library")));
+    a.classList.toggle("active", a.dataset.nav === (["graph", "reading", "paths"].includes(parts[0]) ? parts[0] : parts[0] === "path" ? "paths" : parts[0] ? "" : "library")));
   try {
     if (!state.taxonomy) await loadTaxonomy();
     switch (parts[0]) {
@@ -438,6 +493,8 @@ async function route() {
       case "search": return await searchView(params);
       case "pdf": return await pdfView(decodeURIComponent(parts[1] || ""), params);
       case "reading": return await readingView();
+      case "paths": return await pathsView();
+      case "path": return await pathView(decodeURIComponent(parts[1] || ""));
       default: show(html`<div class="empty">Page not found.</div>`);
     }
   } catch (err) {
