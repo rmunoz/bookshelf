@@ -305,13 +305,16 @@ function itemText(it) {
     return it.url ? html`<a href="${it.url}" target="_blank" rel="noopener noreferrer">${it.task} ↗</a>` : html`<span>${it.task}</span>`;
   }
   const entry = [it.entry_label, it.entry_title].filter(Boolean).join(" ");
-  return html`<span><a href="#/book/${it.book_id}">${it.book_title}</a>${entry ? ` · ${entry}` : ""}</span>`;
+  const chapter = entry && it.pdf_page ? html`<a href="${pdfHref(it)}" title="Open in the PDF">${entry}</a>` : entry;
+  return html`<span><a href="#/book/${it.book_id}">${it.book_title}</a>${entry ? html` · ${chapter}` : ""}</span>`;
 }
+
+const pdfHref = (it) => `#/pdf/${it.book_id}?page=${it.pdf_page}&printed=${it.page_start}`;
 
 function itemPages(it) {
   if (!it.page_start) return "";
   const pages = it.page_end && it.page_end !== it.page_start ? `pp. ${it.page_start}–${it.page_end}` : `p. ${it.page_start}`;
-  return it.pdf_page ? html`<a href="#/pdf/${it.book_id}?page=${it.pdf_page}&printed=${it.page_start}" title="Open in the PDF">${pages} ↗</a>` : pages;
+  return it.pdf_page ? html`<a href="${pdfHref(it)}" title="Open in the PDF">${pages} ↗</a>` : pages;
 }
 
 async function pathsView() {
