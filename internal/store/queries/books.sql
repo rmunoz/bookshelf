@@ -146,3 +146,15 @@ SELECT * FROM wishes WHERE book_id = ?;
 
 -- name: ListWishes :many
 SELECT * FROM wishes;
+
+-- name: SavePaper :exec
+INSERT INTO papers (book_id, venue, doi, arxiv, eprint) VALUES (?, ?, ?, ?, ?);
+
+-- name: DeletePaper :exec
+DELETE FROM papers WHERE book_id = ?;
+
+-- name: GetPaper :one
+SELECT * FROM papers WHERE book_id = ?;
+
+-- name: ListPapers :many
+SELECT * FROM papers;

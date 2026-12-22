@@ -72,6 +72,8 @@ type Book struct {
 	Prerequisites string        `json:"prerequisites,omitempty"`
 	Series        *SeriesRef    `json:"series,omitempty"`
 	Copies        []Copy        `json:"copies"`
+	// Paper marks a scientific paper, listed apart from the books.
+	Paper *Paper `json:"paper,omitempty"`
 	// Wish marks a book the user does not own and may buy. Adding a copy
 	// removes it.
 	Wish *Wish      `json:"wish,omitempty"`
@@ -99,6 +101,14 @@ type Contributor struct {
 type SeriesRef struct {
 	Name     string  `json:"name"`
 	Position float64 `json:"position,omitzero"`
+}
+
+// Paper identifies a scientific paper.
+type Paper struct {
+	Venue  string `json:"venue,omitempty"` // journal or conference
+	DOI    string `json:"doi,omitempty"`
+	ArXiv  string `json:"arxiv,omitempty"`
+	EPrint string `json:"eprint,omitempty"` // IACR ePrint, e.g. 2024/1287
 }
 
 // Wish is a place on the wish list.
@@ -159,6 +169,7 @@ type BookSummary struct {
 	Notes     int           `json:"notes,omitzero"`
 	Publisher string        `json:"publisher,omitempty"`
 	Wish      *Wish         `json:"wish,omitempty"`
+	Paper     *Paper        `json:"paper,omitempty"`
 }
 
 // Area is a top-level field of knowledge. The set is small and closed.

@@ -72,6 +72,9 @@ Analysis (not owned)
 
 Show it in chat, then offer to save it so it can be followed in the web UI.
 
+Papers in the catalog can be path items too (`browse` with `papers: true`):
+place each where the reader is ready for it.
+
 ## 6. Save and follow
 
 - Save only after the user agrees: `save_learning_path`. One item per chapter

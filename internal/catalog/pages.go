@@ -84,7 +84,7 @@ func (s *Service) pdfCopies(ctx context.Context, root string) (map[uuid.UUID]pdf
 }
 
 func (s *Service) bookTitles(ctx context.Context) (map[uuid.UUID]string, error) {
-	books, err := s.ListBooks(ctx, Filter{})
+	books, err := s.ListBooks(ctx, Filter{Kind: KindAny})
 	if err != nil {
 		return nil, err
 	}
@@ -95,10 +95,11 @@ func (s *Service) bookTitles(ctx context.Context) (map[uuid.UUID]string, error) 
 	return m, nil
 }
 
-// ScanLibrary lists the PDFs under root that the catalog does not know yet,
+// ScanLibrary lists the PDFs under root (and any extra folders, such as the
+// one for papers, whose files are named with that folder's prefix) that the catalog does not know yet,
 // the registered files that went missing or moved, and those whose page text
 // is not indexed. It never writes.
-func (s *Service) ScanLibrary(ctx context.Context, root string) (ScanReport, error) {
+func (s *Service) ScanLibrary(ctx context.Context, root string, extra ...string) (ScanReport, error) {
 	rep := ScanReport{New: []ScanFile{}, Moved: []ScanMove{}, Missing: []ScanBook{}, Unindexed: []ScanBook{}}
 	if strings.TrimSpace(root) == "" {
 		return rep, ErrNoPDFRoot
@@ -108,6 +109,23 @@ func (s *Service) ScanLibrary(ctx context.Context, root string) (ScanReport, err
 	files, err := findPDFs(root)
 	if err != nil {
 		return rep, err
+	}
+	for _, dir := range extra {
+		if dir == "" {
+			continue
+		}
+		abs := filepath.Clean(resolvePath(dir, ""))
+		if _, err := os.Stat(abs); abs == root || errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		more, err := findPDFs(abs)
+		if err != nil {
+			return rep, err
+		}
+		for _, f := range more {
+			f.rel = filepath.Join(dir, f.rel) // the file_path to store
+			files = append(files, f)
+		}
 	}
 	rep.Files = len(files)
 
@@ -426,6 +444,9 @@ func (s *Service) SearchPages(ctx context.Context, o PageSearchOptions) ([]PageS
 	}
 	if o.PagesPerBook <= 0 {
 		o.PagesPerBook = 5
+	}
+	if o.Filter.Kind == "" {
+		o.Filter.Kind = KindAny
 	}
 	allowed, err := s.ListBooks(ctx, o.Filter)
 	if err != nil {

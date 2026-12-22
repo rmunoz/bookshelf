@@ -28,6 +28,16 @@ type File struct {
 	// PDFRoot is where PDF copies live; relative file paths are resolved
 	// against it.
 	PDFRoot string `toml:"pdf_root"`
+	// PapersRoot is a second folder that scan looks at (default ~/Papers).
+	PapersRoot string `toml:"papers_root"`
+}
+
+// Papers returns the folder for papers.
+func (f File) Papers() string {
+	if f.PapersRoot != "" {
+		return f.PapersRoot
+	}
+	return "~/Papers"
 }
 
 // Load reads config.toml; a missing file is an empty configuration.

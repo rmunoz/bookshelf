@@ -321,6 +321,15 @@ func (q *Queries) DeleteOutgoingRelations(ctx context.Context, fromBookID dbtype
 	return err
 }
 
+const deletePaper = `-- name: DeletePaper :exec
+DELETE FROM papers WHERE book_id = ?
+`
+
+func (q *Queries) DeletePaper(ctx context.Context, bookID dbtype.UUID) error {
+	_, err := q.db.ExecContext(ctx, deletePaper, bookID)
+	return err
+}
+
 const deleteRelation = `-- name: DeleteRelation :execrows
 DELETE FROM book_relations WHERE from_book_id = ? AND to_book_id = ? AND kind = ?
 `
@@ -468,6 +477,23 @@ func (q *Queries) GetBookByISBN(ctx context.Context, isbn sql.NullString) (Book,
 		&i.ReviewNotes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getPaper = `-- name: GetPaper :one
+SELECT book_id, venue, doi, arxiv, eprint FROM papers WHERE book_id = ?
+`
+
+func (q *Queries) GetPaper(ctx context.Context, bookID dbtype.UUID) (Paper, error) {
+	row := q.db.QueryRowContext(ctx, getPaper, bookID)
+	var i Paper
+	err := row.Scan(
+		&i.BookID,
+		&i.Venue,
+		&i.Doi,
+		&i.Arxiv,
+		&i.Eprint,
 	)
 	return i, err
 }
@@ -930,6 +956,39 @@ func (q *Queries) ListOutgoingRelations(ctx context.Context, fromBookID dbtype.U
 	return items, nil
 }
 
+const listPapers = `-- name: ListPapers :many
+SELECT book_id, venue, doi, arxiv, eprint FROM papers
+`
+
+func (q *Queries) ListPapers(ctx context.Context) ([]Paper, error) {
+	rows, err := q.db.QueryContext(ctx, listPapers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Paper{}
+	for rows.Next() {
+		var i Paper
+		if err := rows.Scan(
+			&i.BookID,
+			&i.Venue,
+			&i.Doi,
+			&i.Arxiv,
+			&i.Eprint,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSeries = `-- name: ListSeries :many
 SELECT id, name, created_at FROM series
 `
@@ -1025,6 +1084,29 @@ func (q *Queries) ListWishes(ctx context.Context) ([]Wish, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const savePaper = `-- name: SavePaper :exec
+INSERT INTO papers (book_id, venue, doi, arxiv, eprint) VALUES (?, ?, ?, ?, ?)
+`
+
+type SavePaperParams struct {
+	BookID dbtype.UUID
+	Venue  sql.NullString
+	Doi    sql.NullString
+	Arxiv  sql.NullString
+	Eprint sql.NullString
+}
+
+func (q *Queries) SavePaper(ctx context.Context, arg SavePaperParams) error {
+	_, err := q.db.ExecContext(ctx, savePaper,
+		arg.BookID,
+		arg.Venue,
+		arg.Doi,
+		arg.Arxiv,
+		arg.Eprint,
+	)
+	return err
 }
 
 const saveWish = `-- name: SaveWish :exec

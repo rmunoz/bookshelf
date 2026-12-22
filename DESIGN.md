@@ -602,6 +602,7 @@ Copying a skill (e.g. `learning-path`) to `~/.claude/skills/` makes it global.
 | `retag-library` | Review the taxonomy: singleton topics, near-duplicates, overly broad topics, untagged or `needs_review` books. Propose merges/splits/moves; apply after approval. |
 | `reading-notes` | Voice or typed reading sessions: confirm book and chapter, keep the user's words and language, add an English rendering, save with `add_note` and echo back what was saved. |
 | `wishlist` | Keep books to maybe buy and rank them against gaps and owned books when an offer arrives. |
+| `add-paper` | Add a scientific paper (PDF, DOI, arXiv, ePrint) and place it in a learning path. |
 | `learning-path` | For a goal, search the catalog, read the relevant TOCs, and produce an ordered chapter-level path using owned books, with prerequisites and explicit gaps (books worth acquiring). |
 
 ---
@@ -632,6 +633,7 @@ by each client, so it needs no service.
     area, with pan/zoom, drag, hover highlight and find.
   - Reading: reading now, up next, finished, and recent notes.
   - Wish list: books to maybe buy, by priority, filtered by publisher.
+  - Papers: the scientific papers.
   - Paths: saved learning paths with progress, and each path's steps with the
     next item highlighted. Read-only: progress is recorded through Claude or
     `bookshelf path done`.
@@ -684,6 +686,9 @@ Tracked as GitHub milestones and issues in `rmunoz/bookshelf`.
 - [x] Locate chapters in my PDFs (`locate_in_pdf`, `bookshelf pdf`)
 - [x] Local PDF folder: `scan`, page-level full-text index (`index-pages`, `search --pages`, `search_pages`)
 - [x] Read-only HTTP API and web UI with topic and relation graphs
+- [x] Scientific papers: catalog entries with a `paper` object (table
+  `papers`), PDFs in `papers_root` (default `~/Papers`). Listed apart from
+  books; search, page index, notes and learning paths cover both.
 - [x] Wish list: a catalog entry with a `wish` and no copy (table `wishes`).
   Left out of listings, search, counts and paths until a copy is added; part
   of the book document, so export/import keep it.

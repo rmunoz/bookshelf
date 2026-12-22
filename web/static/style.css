@@ -313,3 +313,6 @@ mark { background: color-mix(in srgb, var(--accent) 25%, transparent); color: in
 .path-items li.done > div { color: var(--muted); }
 .path-items .mark { color: var(--accent); }
 .path-items .page { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* Keep two-word links such as "Wish list" on one line. */
+header nav a, nav a[data-nav] { white-space: nowrap; }

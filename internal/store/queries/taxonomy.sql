@@ -39,12 +39,12 @@ DELETE FROM book_topics WHERE topic_id = ?;
 
 -- name: CountBooksPerTopic :many
 SELECT topic_id, COUNT(*) AS books FROM book_topics
-WHERE book_id NOT IN (SELECT book_id FROM wishes)
+WHERE book_id NOT IN (SELECT book_id FROM wishes) AND book_id NOT IN (SELECT book_id FROM papers)
 GROUP BY topic_id;
 
 -- name: CountBooksPerArea :many
 SELECT area_id, COUNT(*) AS books FROM books
-WHERE id NOT IN (SELECT book_id FROM wishes)
+WHERE id NOT IN (SELECT book_id FROM wishes) AND id NOT IN (SELECT book_id FROM papers)
 GROUP BY area_id;
 
 -- name: ListBookIDsForTopic :many
