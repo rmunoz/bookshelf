@@ -297,3 +297,19 @@ mark { background: color-mix(in srgb, var(--accent) 25%, transparent); color: in
 .pdf-bar .pdf-title { font-family: var(--serif); font-weight: 600; font-size: 17px; color: inherit; text-decoration: none; }
 .pdf-bar a:last-child { margin-left: auto; }
 .pdf-frame { width: 100%; height: calc(100vh - 110px); min-height: 960px; border: 1px solid var(--line); border-radius: 8px; background: var(--chip); }
+
+/* Learning paths */
+.paths { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px; }
+.path-card { display: flex; flex-direction: column; gap: 10px; padding: 18px; }
+.path-card h2 { font-size: 20px; }
+.path-card p { margin: 0; }
+.path { max-width: 860px; margin: 0 auto; }
+.progress { height: 6px; border-radius: 999px; background: var(--chip); overflow: hidden; }
+.progress span { display: block; height: 100%; background: var(--accent); }
+.step-meta { font: 400 14px var(--sans); }
+.path-items { list-style: none; margin: 0; padding: 6px 0; }
+.path-items li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; padding: 7px 16px; align-items: baseline; }
+.path-items li.next { background: var(--chip); }
+.path-items li.done > div { color: var(--muted); }
+.path-items .mark { color: var(--accent); }
+.path-items .page { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }

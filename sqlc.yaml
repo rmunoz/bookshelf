@@ -8,6 +8,7 @@ sql:
       - internal/store/migrations/00006_copy_page_offset.sql
       - internal/store/migrations/00007_pdf_index.sql
       - internal/store/migrations/00009_notes_lang.sql
+      - internal/store/migrations/00011_learning_paths.sql
     queries: internal/store/queries
     gen:
       go:
@@ -27,6 +28,10 @@ sql:
           - column: "embeddings.toc_entry_id"
             go_type: "github.com/rmunoz/bookshelf/internal/store/dbtype.NullUUID"
           - column: "embeddings.note_id"
+            go_type: "github.com/rmunoz/bookshelf/internal/store/dbtype.NullUUID"
+          - column: "path_items.book_id"
+            go_type: "github.com/rmunoz/bookshelf/internal/store/dbtype.NullUUID"
+          - column: "path_items.toc_entry_id"
             go_type: "github.com/rmunoz/bookshelf/internal/store/dbtype.NullUUID"
           - column: "notes.toc_entry_id"
             go_type: "github.com/rmunoz/bookshelf/internal/store/dbtype.NullUUID"

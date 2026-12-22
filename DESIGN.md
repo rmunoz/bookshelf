@@ -558,6 +558,9 @@ Book references accept a full ID, the short ID (last 8 characters) or an ISBN.
 | `scan_library` | read | — | PDFs in `pdf_root` not in the catalog, moved/missing files, copies not indexed |
 | `reading_log` | read | optional `status` | Latest reading status per book |
 | `get_notes` | read | optional `book`, `limit` | Notes on a book (original text, language, English rendering), or the most recent ones |
+| `learning_paths` | read | optional `path` | Saved paths with progress and next item, or one path in full |
+| `save_learning_path` | usage | `id`, `title`, `goal`, `gaps`, `steps` | Saved path summary |
+| `mark_path_progress` | usage | `path`, `items`, `undo`, `date` | Progress and next item |
 | `log_reading` | usage | `book`, `status`, `date`, `rating`, `new` | Reading pass |
 | `add_note` | usage | `book`, `text`, optional `entry`, `lang`, `text_en`, `source`, `page` | Note |
 | `lookup_isbn` | write mode | `isbn` | Draft document from Open Library / Google Books |
@@ -613,7 +616,7 @@ by each client, so it needs no service.
 
 - **API** (`internal/httpapi`, stdlib `ServeMux`, GET only): `config`,
   `stats`, `taxonomy`, `books` (filters), `books/{ref}`, `books/{ref}/related`,
-  `books/{ref}/usage`, `reading`, `notes`, `search`, `graph`. File paths of
+  `books/{ref}/usage`, `reading`, `paths`, `paths/{ref}`, `notes`, `search`, `graph`. File paths of
   copies are never returned.
 - **UI** (`web/static`, embedded, vanilla ES modules, no build step):
   - Library: covers grid with filters by area, topic, level, format and
@@ -627,6 +630,9 @@ by each client, so it needs no service.
     explicit relations as coloured arrows). Force-directed SVG, grouped by
     area, with pan/zoom, drag, hover highlight and find.
   - Reading: reading now, up next, finished, and recent notes.
+  - Paths: saved learning paths with progress, and each path's steps with the
+    next item highlighted. Read-only: progress is recorded through Claude or
+    `bookshelf path done`.
   - Search with highlighted TOC hits, by words and meaning, plus the matching
     PDF pages (`/api/search/pages`, §6 page index) under "In the text of your
     PDFs". A page hit opens `#/pdf/{book}?page=N`: the browser's built-in PDF
@@ -676,6 +682,9 @@ Tracked as GitHub milestones and issues in `rmunoz/bookshelf`.
 - [x] Locate chapters in my PDFs (`locate_in_pdf`, `bookshelf pdf`)
 - [x] Local PDF folder: `scan`, page-level full-text index (`index-pages`, `search --pages`, `search_pages`)
 - [x] Read-only HTTP API and web UI with topic and relation graphs
+- [x] Saved learning paths with per-chapter progress (`learning_paths`,
+  `path_steps`, `path_items`; MCP tools, `bookshelf path`, web UI). Like readings and notes
+  they are usage data: not part of export/import, but in `backup`.
 
 ---
 

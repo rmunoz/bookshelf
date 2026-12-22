@@ -24,6 +24,8 @@ Book references accept a full id, the short id (last 8 characters) or an ISBN.
 
 The user's reading log and notes are kept apart from the catalog: reading_log shows what they are reading, want to read or have finished, and get_notes what they wrote about a book or chapter (in the language they wrote it, with an English rendering for search when it is not English; search also finds their notes). Use them to connect new questions to what they already read. Only call log_reading or add_note when the user asks you to record something.
 
+Saved learning paths (ordered steps through chapters of owned books, with progress, also shown in the web UI) are in learning_paths: check them when the user asks what to read next or where they are. Call save_learning_path only after the user has seen the path and agreed, and mark_path_progress only when they say what they finished.
+
 When the user owns a PDF of a book and wants to go into a chapter or section (explain it, work through it, check a definition), call locate_in_pdf and read just those pages of the file with your file reading tool; do not read whole books. To find where a concept is actually discussed inside the PDFs (not just in titles and chapter names), call search_pages: it matches the text of every indexed PDF page and returns the PDF page, printed page and section, ready to read.`
 
 const writeInstructions = `
@@ -111,6 +113,20 @@ func New(svc *catalog.Service, o Options) *mcp.Server {
 		Name:        "add_note",
 		Description: "Add a note from the user to a book, optionally attached to a TOC entry (label such as \"3.2\", exact title, or entry id). Keep the user's words and language (text, lang); when it is not English also pass an English rendering (text_en). Only when the user asks.",
 	}, h.addNote)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "learning_paths",
+		Description: "The user's saved learning paths. Without path: every path with its progress and next item. With path (id, short id or title): its steps and items, with item ids, chapters, pages and what is done.",
+		Annotations: readOnly,
+	}, h.learningPaths)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "save_learning_path",
+		Description: "Save a learning path, or replace one when id is given (send the whole path; items that stay keep their progress). One item per chapter or section, using TOC entry ids from get_toc; things that are not in an owned book go in task, with url. Only after the user has seen the path and agreed.",
+	}, h.savePath)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "mark_path_progress",
+		Description: "Record what the user finished in a learning path: item ids (short ids work) or step numbers. undo marks them pending again. Only when the user says so.",
+	}, h.markPath)
 
 	if o.Write {
 		mcp.AddTool(s, &mcp.Tool{
@@ -440,6 +456,56 @@ func (h *handlers) addNote(ctx context.Context, _ *mcp.CallToolRequest, in addNo
 		return nil, nil, err
 	}
 	return result(map[string]any{"added": n.ID, "title": b.Title, "entry": strings.TrimSpace(n.EntryLabel + " " + n.EntryTitle), "lang": n.Lang, "source": n.Source})
+}
+
+type pathsIn struct {
+	Path string `json:"path,omitempty" jsonschema:"path id, short id or title; empty to list all"`
+}
+
+func (h *handlers) learningPaths(ctx context.Context, _ *mcp.CallToolRequest, in pathsIn) (*mcp.CallToolResult, any, error) {
+	if in.Path == "" {
+		paths, err := h.svc.Paths(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		return result(map[string]any{"paths": paths, "count": len(paths)})
+	}
+	id, err := h.svc.FindPath(ctx, in.Path)
+	if err != nil {
+		return nil, nil, err
+	}
+	p, err := h.svc.GetPath(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	return result(p)
+}
+
+func (h *handlers) savePath(ctx context.Context, _ *mcp.CallToolRequest, in catalog.PathInput) (*mcp.CallToolResult, any, error) {
+	p, err := h.svc.SavePath(ctx, in)
+	if err != nil {
+		return nil, nil, err
+	}
+	return result(map[string]any{"saved": p.ID, "title": p.Title, "steps": len(p.Steps), "items": p.Total, "done": p.Done})
+}
+
+type markPathIn struct {
+	Path  string   `json:"path" jsonschema:"path id, short id or title"`
+	Items []string `json:"items" jsonschema:"item ids or step numbers"`
+	Undo  bool     `json:"undo,omitempty" jsonschema:"mark as pending instead of done"`
+	Date  string   `json:"date,omitempty" jsonschema:"YYYY-MM-DD or YYYY-MM; default today"`
+}
+
+func (h *handlers) markPath(ctx context.Context, _ *mcp.CallToolRequest, in markPathIn) (*mcp.CallToolResult, any, error) {
+	id, err := h.svc.FindPath(ctx, in.Path)
+	if err != nil {
+		return nil, nil, err
+	}
+	p, err := h.svc.MarkPath(ctx, id, catalog.ProgressChange{Items: in.Items, Done: !in.Undo, Date: in.Date})
+	if err != nil {
+		return nil, nil, err
+	}
+	return result(map[string]any{"title": p.Title, "done": p.Done, "total": p.Total, "next": p.Next})
 }
 
 // --- write tools -----------------------------------------------------------

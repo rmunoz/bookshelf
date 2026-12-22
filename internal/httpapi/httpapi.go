@@ -54,6 +54,8 @@ func Handler(svc *catalog.Service, o Options) http.Handler {
 	mux.HandleFunc("GET /api/books/{ref}/related", h.related)
 	mux.HandleFunc("GET /api/books/{ref}/usage", h.usage)
 	mux.HandleFunc("GET /api/reading", h.readingLog)
+	mux.HandleFunc("GET /api/paths", h.paths)
+	mux.HandleFunc("GET /api/paths/{ref}", h.path)
 	mux.HandleFunc("GET /api/notes", h.recentNotes)
 	mux.HandleFunc("GET /api/search", h.search)
 	mux.HandleFunc("GET /api/search/pages", h.searchPages)
@@ -227,6 +229,29 @@ func (h *handler) readingLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.reply(w, map[string]any{"log": items})
+}
+
+func (h *handler) paths(w http.ResponseWriter, r *http.Request) {
+	paths, err := h.svc.Paths(r.Context())
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, map[string]any{"paths": nonNil(paths)})
+}
+
+func (h *handler) path(w http.ResponseWriter, r *http.Request) {
+	id, err := h.svc.FindPath(r.Context(), r.PathValue("ref"))
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	p, err := h.svc.GetPath(r.Context(), id)
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, p)
 }
 
 func (h *handler) recentNotes(w http.ResponseWriter, r *http.Request) {

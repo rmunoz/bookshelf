@@ -95,6 +95,15 @@ type Embedding struct {
 	NoteID      dbtype.NullUUID
 }
 
+type LearningPath struct {
+	ID        dbtype.UUID
+	Title     string
+	Goal      sql.NullString
+	Gaps      sql.NullString
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 type Note struct {
 	ID         dbtype.UUID
 	BookID     dbtype.UUID
@@ -106,6 +115,28 @@ type Note struct {
 	BodyEn     sql.NullString
 	Source     string
 	Page       sql.NullInt64
+}
+
+type PathItem struct {
+	ID         dbtype.UUID
+	StepID     dbtype.UUID
+	Position   int64
+	BookID     dbtype.NullUUID
+	Task       sql.NullString
+	Url        sql.NullString
+	TocEntryID dbtype.NullUUID
+	Companion  bool
+	Note       sql.NullString
+	DoneOn     sql.NullString
+}
+
+type PathStep struct {
+	ID       dbtype.UUID
+	PathID   dbtype.UUID
+	Position int64
+	Title    string
+	Goal     sql.NullString
+	Estimate sql.NullString
 }
 
 type PdfIndex struct {
