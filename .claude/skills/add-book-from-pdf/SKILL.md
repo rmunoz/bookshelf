@@ -76,3 +76,9 @@ reachable, say so in one line and carry on: text search still works.
 
 Before adding, check the wish list too (`browse` with `wishlist: true`): if the
 book is there, the user bought it — `update_book` with its copies instead.
+
+## After adding
+
+- **Paths:** follow "When something new arrives" in the `learning-path` skill.
+- **Papers:** check the papers (`browse` with `papers: true`) for any this book
+  explains or builds on, and propose `companion` links (`relate_books`).

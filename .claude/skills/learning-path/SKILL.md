@@ -89,3 +89,19 @@ place each where the reader is ready for it.
 
 Offer to
 log the path's first book as "reading" (`log_reading`) only if the user wants.
+
+## When something new arrives
+
+The add skills and `wishlist` run this after a book, paper or wish is added.
+Read the paths (`learning_paths`) and compare the new entry's contents with
+their steps and gaps. Report one of:
+
+- it fills a gap;
+- it is a better or extra source for a step (usually a `companion` item), or
+  should replace an item;
+- no change. Expect this most of the time: the user's time is limited (at most
+  one paper every week or two), so an addition must earn its place.
+
+Change a path only after the user agrees (`save_learning_path` with the whole
+path). Skip silently when there are no paths or none is on the topic.
+Wished books are not owned, so they never go into a path.
