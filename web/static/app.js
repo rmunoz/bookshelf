@@ -157,13 +157,13 @@ async function libraryView(params) {
 
 // ---------- book
 
-function tocList(entries, depth = 0, noted = new Set()) {
+function tocList(entries, depth = 0, noted = new Set(), marks = new Map()) {
   return html`<ul>${entries.map((e) => {
     const kind = e.kind || (depth === 0 ? "chapter" : "section");
     const mark = noted.has(e.id) ? html` <button class="note-mark" data-note="${e.id}" title="You have notes here">✎</button>` : "";
-    const row = (cls) => html`<div class="entry ${cls}" id="toc-${e.id}"><span class="label">${e.label || ""}</span><span>${e.title}${mark}</span><span class="page">${e.page_start || ""}</span></div>`;
+    const row = (cls) => html`<div class="entry ${cls}" id="toc-${e.id}"><span class="label">${e.label || ""}</span><span>${e.title}${mark}${marks.get(e.id) === "done" ? html` <span class="read-mark" title="Read">✓</span>` : marks.get(e.id) === "skipped" ? html` <span class="muted">skipped</span>` : ""}</span><span class="page">${e.page_start || ""}</span></div>`;
     if (e.children?.length) {
-      return html`<li class="k-${kind}"><details ${raw(depth === 0 ? "" : "")}><summary>${row("")}</summary>${tocList(e.children, depth + 1, noted)}</details></li>`;
+      return html`<li class="k-${kind}"><details ${raw(depth === 0 ? "" : "")}><summary>${row("")}</summary>${tocList(e.children, depth + 1, noted, marks)}</details></li>`;
     }
     return html`<li class="k-${kind}">${row("leaf")}</li>`;
   })}</ul>`;
@@ -181,6 +181,7 @@ async function bookView(id) {
   const [b, { related }, usage] = await Promise.all([api(`books/${ref}`), api(`books/${ref}/related`), api(`books/${ref}/usage`)]);
   const latest = usage.readings[0];
   const notedEntries = new Set(usage.notes.map((n) => n.entry_id).filter(Boolean));
+  const marks = new Map([...(usage.progress?.done || []).map((e) => [e, "done"]), ...(usage.progress?.skipped || []).map((e) => [e, "skipped"])]);
   document.title = `${b.title} · bookshelf`;
   const authors = b.authors.map((a) => (a.role && a.role !== "author" ? `${a.name} (${a.role})` : a.name)).join(", ");
   const facts = [
@@ -206,6 +207,7 @@ async function bookView(id) {
       <div class="byline">${authors}</div>
       <div class="chips">${topics}${b.level ? html`<span class="badge">${b.level}</span>` : ""}${b.needs_review ? html`<span class="chip flag" title="${(b.review_notes || []).join("\n")}">⚑ needs review</span>` : ""}</div>
       ${latest ? html`<p class="reading-line"><span class="badge reading-${latest.status}">${READING[latest.status]}</span> ${readingDates(latest)} <span class="stars">${stars(latest.rating)}</span>${usage.readings.length > 1 ? html` <span class="muted">· read ${usage.readings.filter((r) => r.status === "finished").length}×</span>` : ""}</p>` : ""}
+      ${usage.progress ? html`<div class="book-progress">${progressBar(usage.progress.percent, 100)}<span class="muted">${usage.progress.percent}% read</span></div>` : ""}
       ${b.description ? html`<p class="prose">${b.description}</p>` : ""}
       ${b.prerequisites ? html`<p class="prose muted"><strong>Prerequisites.</strong> ${b.prerequisites}</p>` : ""}
 
@@ -234,7 +236,7 @@ async function bookView(id) {
       ${b.toc?.length ? html`<section class="section">
         <h2>Contents <span class="muted" style="font-size:14px;font-family:var(--sans);font-weight:400">${plural(tocCount(b.toc), "entry").replace("entrys", "entries")}</span>
           <span class="actions"><button class="btn" id="toc-toggle">Expand all</button></span></h2>
-        <div class="panel toc">${tocList(b.toc, 0, notedEntries)}</div>
+        <div class="panel toc">${tocList(b.toc, 0, notedEntries, marks)}</div>
       </section>` : ""}
     </div>
   </article>`);
@@ -287,7 +289,7 @@ async function readingView() {
   const col = (status, title, empty) => {
     const items = log.filter((it) => it.reading.status === status);
     return html`<section class="col"><h2>${title} <span class="muted">${items.length || ""}</span></h2>
-      ${items.length ? html`<div class="shelf">${items.map((it) => card(it.book, html`<div class="row">${readingDates(it.reading)} <span class="stars">${stars(it.reading.rating)}</span></div>`))}</div>` : html`<p class="muted">${empty}</p>`}
+      ${items.length ? html`<div class="shelf">${items.map((it) => card(it.book, html`${status === "reading" && it.percent != null ? html`${progressBar(it.percent, 100)}<div class="muted">${it.percent}% read</div>` : ""}<div class="row">${readingDates(it.reading)} <span class="stars">${stars(it.reading.rating)}</span></div>`))}</div>` : html`<p class="muted">${empty}</p>`}
     </section>`;
   };
   show(html`<div class="page-head"><h1>Reading</h1><span class="muted">kept apart from the catalog</span></div>
@@ -361,8 +363,8 @@ async function pathsView() {
 async function pathView(ref) {
   const p = await api(`paths/${encodeURIComponent(ref)}`);
   document.title = `${p.title} · bookshelf`;
-  const item = (it) => html`<li class="${it.done_on ? "done" : ""} ${it.id === p.next?.id ? "next" : ""}">
-      <span class="mark" title="${it.done_on ? `Done ${it.done_on}` : "Pending"}">${it.done_on ? "✓" : "○"}</span>
+  const item = (it) => html`<li class="${it.done_on ? "done" : ""} ${it.skipped ? "done" : ""} ${it.id === p.next?.id ? "next" : ""}">
+      <span class="mark" title="${it.done_on ? `Done ${it.done_on}` : it.skipped ? "Skipped" : "Pending"}">${it.done_on ? "✓" : it.skipped ? "–" : "○"}</span>
       <div>${itemText(it)}${it.companion ? html` <span class="badge">optional</span>` : ""}${it.id === p.next?.id ? html` <span class="badge">next up</span>` : ""}
         ${it.note ? html`<div class="muted">${it.note}</div>` : ""}</div>
       <span class="page">${itemPages(it)}</span>

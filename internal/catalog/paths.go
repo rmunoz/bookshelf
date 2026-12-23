@@ -95,6 +95,8 @@ type PathItem struct {
 	Companion bool   `json:"companion,omitempty"`
 	Note      string `json:"note,omitempty"`
 	DoneOn    string `json:"done_on,omitempty"`
+	// Skipped items were left out on purpose and do not count.
+	Skipped bool `json:"skipped,omitempty"`
 }
 
 type resolvedItem struct {
@@ -338,9 +340,24 @@ func (s *Service) loadPath(ctx context.Context, row db.LearningPath, books map[u
 				books[id] = b
 			}
 			fillFromBook(&it, b, r.TocEntryID)
+			m, err := s.marks(ctx, id)
+			if err != nil {
+				return Path{}, err
+			}
+			_, states, whole := progressOf(b.TOC, m)
+			t := whole
+			if it.EntryID != (uuid.UUID{}) {
+				t = states[it.EntryID]
+			}
+			switch t.state {
+			case ProgressDone:
+				it.DoneOn = t.date
+			case ProgressSkipped:
+				it.Skipped = true
+			}
 		}
 		st.Items = append(st.Items, it)
-		if it.Companion {
+		if it.Companion || it.Skipped {
 			continue
 		}
 		st.Total++
@@ -405,6 +422,12 @@ func (s *Service) MarkPath(ctx context.Context, id uuid.UUID, ch ProgressChange)
 		return Path{}, err
 	}
 	var targets []uuid.UUID
+	items := map[uuid.UUID]PathItem{}
+	for _, st := range p.Steps {
+		for _, it := range st.Items {
+			items[it.ID] = it
+		}
+	}
 	for _, ref := range ch.Items {
 		ref = strings.ToLower(strings.TrimSpace(ref))
 		if n, err := strconv.Atoi(ref); err == nil && len(ref) < 6 {
@@ -435,8 +458,29 @@ func (s *Service) MarkPath(ctx context.Context, id uuid.UUID, ch ProgressChange)
 	if ch.Done {
 		date = ch.Date
 	}
+	// Reading from a book is recorded on the book, shared by every path.
+	state := ProgressPending
+	if ch.Done {
+		state = ProgressDone
+	}
+	for _, t := range targets {
+		it := items[t]
+		if it.BookID == (uuid.UUID{}) {
+			continue
+		}
+		var entries []string
+		if it.EntryID != (uuid.UUID{}) {
+			entries = []string{it.EntryID.String()}
+		}
+		if _, err := s.MarkProgress(ctx, it.BookID, ProgressMark{Entries: entries, State: state, Date: ch.Date}); err != nil {
+			return Path{}, err
+		}
+	}
 	err = s.st.InTx(ctx, func(tx store.Tx) error {
 		for _, t := range targets {
+			if items[t].BookID != (uuid.UUID{}) {
+				continue
+			}
 			if err := tx.SetPathItemDone(ctx, db.SetPathItemDoneParams{DoneOn: ns(date), ID: dbID(t)}); err != nil {
 				return err
 			}

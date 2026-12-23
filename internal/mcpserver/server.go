@@ -129,6 +129,15 @@ func New(svc *catalog.Service, o Options) *mcp.Server {
 		Description: "Save a learning path, or replace one when id is given (send the whole path; items that stay keep their progress). One item per chapter or section, using TOC entry ids from get_toc; things that are not in an owned book go in task, with url. Only after the user has seen the path and agreed.",
 	}, h.savePath)
 	mcp.AddTool(s, &mcp.Tool{
+		Name:        "mark_progress",
+		Description: "Record what the user finished or skipped in a book (chapters, sections or the whole book), or set it pending again; returns the percentage. Learning paths share this record. Only when the user says so.",
+	}, h.markProgress)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "book_progress",
+		Description: "How far the user got in a book: percentage and the TOC entry ids done or skipped.",
+		Annotations: readOnly,
+	}, h.bookProgress)
+	mcp.AddTool(s, &mcp.Tool{
 		Name:        "mark_path_progress",
 		Description: "Record what the user finished in a learning path: item ids (short ids work) or step numbers. undo marks them pending again. Only when the user says so.",
 	}, h.markPath)
@@ -351,15 +360,16 @@ func (h *handlers) readingLog(ctx context.Context, _ *mcp.CallToolRequest, in re
 		return nil, nil, err
 	}
 	type entry struct {
-		BookID uuid.UUID       `json:"book_id"`
-		Title  string          `json:"title"`
-		Area   string          `json:"area"`
-		Read   catalog.Reading `json:"reading"`
+		BookID  uuid.UUID       `json:"book_id"`
+		Title   string          `json:"title"`
+		Area    string          `json:"area"`
+		Read    catalog.Reading `json:"reading"`
+		Percent *int            `json:"percent,omitempty"`
 	}
 	out := make([]entry, len(items))
 	for i, it := range items {
 		it.Reading.BookID = uuid.UUID{}
-		out[i] = entry{it.Book.ID, it.Book.Title, it.Book.Area, it.Reading}
+		out[i] = entry{it.Book.ID, it.Book.Title, it.Book.Area, it.Reading, it.Percent}
 	}
 	return result(map[string]any{"log": out, "count": len(out)})
 }
@@ -521,6 +531,44 @@ func (h *handlers) markPath(ctx context.Context, _ *mcp.CallToolRequest, in mark
 		return nil, nil, err
 	}
 	return result(map[string]any{"title": p.Title, "done": p.Done, "total": p.Total, "next": p.Next})
+}
+
+type markProgressIn struct {
+	Book    string   `json:"book" jsonschema:"book id, short id or ISBN"`
+	Entries []string `json:"entries,omitempty" jsonschema:"TOC entry ids (preferred), labels or titles; empty for the whole book"`
+	State   string   `json:"state,omitempty" jsonschema:"done (default), skipped or pending"`
+	Date    string   `json:"date,omitempty" jsonschema:"YYYY-MM-DD or YYYY-MM; default today"`
+}
+
+func (h *handlers) markProgress(ctx context.Context, _ *mcp.CallToolRequest, in markProgressIn) (*mcp.CallToolResult, any, error) {
+	b, err := h.svc.FindBook(ctx, in.Book)
+	if err != nil {
+		return nil, nil, err
+	}
+	if in.State == "" {
+		in.State = string(catalog.ProgressDone)
+	}
+	p, err := h.svc.MarkProgress(ctx, b.ID, catalog.ProgressMark{Entries: in.Entries, State: catalog.ProgressState(in.State), Date: in.Date})
+	if err != nil {
+		return nil, nil, err
+	}
+	return result(map[string]any{"title": b.Title, "percent": p.Percent})
+}
+
+type bookProgressIn struct {
+	Book string `json:"book" jsonschema:"book id, short id or ISBN"`
+}
+
+func (h *handlers) bookProgress(ctx context.Context, _ *mcp.CallToolRequest, in bookProgressIn) (*mcp.CallToolResult, any, error) {
+	b, err := h.svc.FindBook(ctx, in.Book)
+	if err != nil {
+		return nil, nil, err
+	}
+	p, err := h.svc.BookProgress(ctx, b.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return result(map[string]any{"title": b.Title, "progress": p})
 }
 
 // --- write tools -----------------------------------------------------------

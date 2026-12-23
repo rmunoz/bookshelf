@@ -156,6 +156,13 @@ type PdfIndex struct {
 	IndexedAt time.Time
 }
 
+type Progress struct {
+	BookID   dbtype.UUID
+	EntryKey string
+	State    string
+	MarkedOn string
+}
+
 type Reading struct {
 	ID         dbtype.UUID
 	BookID     dbtype.UUID
