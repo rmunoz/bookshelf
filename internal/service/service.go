@@ -4,6 +4,7 @@ package service
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/xml"
 	"errors"
@@ -83,6 +84,7 @@ type Runner func(ctx context.Context, args ...string) ([]byte, error)
 type Manager struct {
 	AgentsDir string // usually ~/Library/LaunchAgents
 	UID       int
+	Name      string // agent label; empty means Label
 	Run       Runner
 	// RetryDelay is the wait between bootstrap attempts (default 250ms).
 	RetryDelay time.Duration
@@ -105,10 +107,12 @@ func New() (*Manager, error) {
 }
 
 // PlistPath is where the LaunchAgent definition lives.
-func (m *Manager) PlistPath() string { return filepath.Join(m.AgentsDir, Label+".plist") }
+func (m *Manager) PlistPath() string { return filepath.Join(m.AgentsDir, m.label()+".plist") }
+
+func (m *Manager) label() string { return cmp.Or(m.Name, Label) }
 
 func (m *Manager) domain() string { return "gui/" + strconv.Itoa(m.UID) }
-func (m *Manager) target() string { return m.domain() + "/" + Label }
+func (m *Manager) target() string { return m.domain() + "/" + m.label() }
 
 // Install writes the definition and (re)starts the service, so a new binary
 // takes effect.
@@ -117,7 +121,12 @@ func (m *Manager) Install(ctx context.Context, s Spec) error {
 	if err != nil {
 		return err
 	}
-	for _, dir := range []string{m.AgentsDir, filepath.Dir(s.LogFile)} {
+	return m.load(ctx, plist, s.LogFile)
+}
+
+// load writes the definition and (re)loads it into launchd.
+func (m *Manager) load(ctx context.Context, plist []byte, logFile string) error {
+	for _, dir := range []string{m.AgentsDir, filepath.Dir(logFile)} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
@@ -131,6 +140,7 @@ func (m *Manager) Install(ctx context.Context, s Spec) error {
 	// bootout returns before launchd has finished tearing the old service
 	// down, and an immediate bootstrap then fails with an I/O error: retry.
 	var out []byte
+	var err error
 	for range 20 {
 		if out, err = m.Run(ctx, "bootstrap", m.domain(), m.PlistPath()); err == nil {
 			return nil

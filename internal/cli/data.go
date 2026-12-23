@@ -6,9 +6,7 @@ import (
 	"io"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
-	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/spf13/cobra"
@@ -138,38 +136,6 @@ func newImportCmd(a *app) *cobra.Command {
 	}
 	jsonFlag(a, cmd)
 	return cmd
-}
-
-func newBackupCmd(a *app) *cobra.Command {
-	return &cobra.Command{
-		Use:   "backup [dest]",
-		Short: "Write a consistent snapshot of the database",
-		Long:  "Write a consistent snapshot of the database. Without a destination, it goes next to the database as bookshelf-<timestamp>.db.",
-		Args:  cobra.MaximumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			svc, err := a.catalog(cmd.Context())
-			if err != nil {
-				return err
-			}
-			var dest string
-			if len(args) == 1 {
-				if dest, err = config.ExpandHome(args[0]); err != nil {
-					return err
-				}
-			} else {
-				path, err := config.DBPath(a.dbFlag)
-				if err != nil {
-					return err
-				}
-				dest = filepath.Join(filepath.Dir(path), "backups", "bookshelf-"+time.Now().Format("20060102-150405")+".db")
-			}
-			if err := svc.Store().Backup(cmd.Context(), dest); err != nil {
-				return err
-			}
-			lipgloss.Fprintln(cmd.OutOrStdout(), okStyle.Render("Backup written to ")+dest)
-			return nil
-		},
-	}
 }
 
 func newReindexCmd(a *app) *cobra.Command {

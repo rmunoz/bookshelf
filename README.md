@@ -107,6 +107,37 @@ LaunchAgent (starts at login, restarts if it dies; log in
 from the latest git tag, installs the binary and restarts the service, so each
 new version is one command. `bookshelf service status|uninstall` manage it.
 
+### Backup to Proton Drive
+
+With the [proton-drive CLI](https://proton.me/drive/download) installed and
+logged in (`proton-drive auth login`):
+
+```sh
+bookshelf backup --remote                     # back up now
+bookshelf backup schedule install --at 13:00  # and every day
+bookshelf backup schedule status              # last successful backup
+```
+
+It uploads the database (compressed), `config.toml`, `~/Books` and `~/Papers`
+to `/my-files/Bookshelf` (`backup_dir` in `config.toml`). Proton Drive encrypts
+it end to end. Only the latest database snapshot is kept; unchanged PDFs are
+skipped and PDFs deleted locally stay there. A scheduled run that fails shows a
+macOS notification (log: `~/Library/Logs/bookshelf/backup.log`). An empty or
+much smaller catalog is not uploaded unless you pass `--force`.
+
+To restore on a new Mac, install bookshelf and the CLI, log in, and then, with
+no bookshelf program running (the timestamp is in the listing):
+
+```sh
+proton-drive filesystem list /my-files/Bookshelf
+mkdir ~/bookshelf-restore
+proton-drive filesystem download /my-files/Bookshelf ~/bookshelf-restore
+mkdir -p ~/.local/share/bookshelf ~/.config/bookshelf
+gunzip -c ~/bookshelf-restore/Bookshelf/bookshelf-*.db.gz > ~/.local/share/bookshelf/bookshelf.db
+cp ~/bookshelf-restore/Bookshelf/config.toml ~/.config/bookshelf/
+mv ~/bookshelf-restore/Bookshelf/Books ~/bookshelf-restore/Bookshelf/Papers ~/
+```
+
 ### Semantic search
 
 Search matches words by default. To also match by meaning, install Ollama,

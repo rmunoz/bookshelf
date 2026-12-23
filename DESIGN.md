@@ -110,6 +110,12 @@ Resolved in this order:
 - `bookshelf export` — the whole catalog as JSON (one array of book documents,
   plus areas and topics). Diff-friendly, so it can be committed to a git repo.
 - `bookshelf import` — inverse of export; idempotent by book ID.
+- `bookshelf backup --remote` — snapshot, `config.toml` and PDF folders to
+  Proton Drive through its CLI (`internal/remote`), daily with
+  `bookshelf backup schedule`. No extra encryption: Proton Drive is already
+  end-to-end encrypted, and a key kept on the laptop would be lost with it.
+  One snapshot is kept, under a new name each time, because revisions of one
+  file all count against the quota.
 
 ### IDs
 
