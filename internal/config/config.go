@@ -30,6 +30,11 @@ type File struct {
 	PDFRoot string `toml:"pdf_root"`
 	// PapersRoot is a second folder that scan looks at (default ~/Papers).
 	PapersRoot string `toml:"papers_root"`
+	// BackupDir is the Proton Drive folder of the remote backup
+	// (default /my-files/Bookshelf).
+	BackupDir string `toml:"backup_dir"`
+	// ProtonDrive is the proton-drive executable, if not in PATH.
+	ProtonDrive string `toml:"proton_drive"`
 }
 
 // Papers returns the folder for papers.
