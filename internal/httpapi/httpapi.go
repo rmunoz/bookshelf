@@ -54,6 +54,7 @@ func Handler(svc *catalog.Service, o Options) http.Handler {
 	mux.HandleFunc("GET /api/books/{ref}/related", h.related)
 	mux.HandleFunc("GET /api/books/{ref}/usage", h.usage)
 	mux.HandleFunc("GET /api/reading", h.readingLog)
+	mux.HandleFunc("GET /api/continue", h.continueReading)
 	mux.HandleFunc("GET /api/paths", h.paths)
 	mux.HandleFunc("GET /api/paths/{ref}", h.path)
 	mux.HandleFunc("GET /api/notes", h.recentNotes)
@@ -237,6 +238,15 @@ func (h *handler) readingLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.reply(w, map[string]any{"log": items})
+}
+
+func (h *handler) continueReading(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.ContinueReading(r.Context())
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, map[string]any{"books": items})
 }
 
 func (h *handler) paths(w http.ResponseWriter, r *http.Request) {
