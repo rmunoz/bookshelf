@@ -31,7 +31,13 @@ locally. See [DESIGN.md](DESIGN.md) for the design.
   context.
 - **Learning paths from what you own.** Chapter-level study plans ordered by
   prerequisites, aware of what you have already read, with the gaps no owned
-  book covers called out.
+  book covers called out. Saved paths keep your progress.
+- **Reading progress.** Mark chapters and sections as done or skipped and see
+  how far you are in each book; learning paths share the same record.
+- **Scientific papers.** Listed apart from books, but searched, indexed,
+  annotated and placed in learning paths like them.
+- **Wish list.** Books you may buy, by priority, kept out of your library until
+  you mark them bought, and ranked for you when a sale comes up.
 - **Open the right pages of a PDF.** Claude maps a chapter or section to page
   numbers in your PDF copy and reads just those pages.
 - **Reading log and notes.** Mark books as want, reading, finished, abandoned
@@ -46,10 +52,10 @@ locally. See [DESIGN.md](DESIGN.md) for the design.
   kept deliberately sparse.
 - **Three ways to browse.** A terminal UI, a read-only web UI (library with
   covers and filters, book pages, a graph of books joined by topics or by
-  similarity, search, reading log) and a CLI where every read command takes
+  similarity, search, reading log, learning paths, papers, wish list) and a CLI where every read command takes
   `--json`.
-- **Yours to keep.** A single SQLite file with consistent backups and a
-  diff-friendly JSON export/import.
+- **Yours to keep.** A single SQLite file with consistent backups, a daily copy
+  to Proton Drive and a diff-friendly JSON export/import.
 
 ## Install
 
@@ -79,13 +85,18 @@ bookshelf reading                # your reading log
 bookshelf notes add 258b4b1d --entry 4.11 "Giry monad: see also Panangaden"
 bookshelf notes add 258b4b1d --entry 4.11 --lang es --source voice --page 212 \
   --en "The Giry monad surprised me." "La mónada de Giry me sorprendió."
+bookshelf progress 258b4b1d 3 4.1   # mark a chapter and a section as done
+bookshelf progress 258b4b1d      # how far you are
+bookshelf path                   # saved learning paths (show, done, undone)
+bookshelf papers                 # the scientific papers
+bookshelf wishlist               # books you may buy (bought <book> when you do)
 bookshelf pdf 258b4b1d 4.11      # where that section is in your PDF copy
-bookshelf scan                   # PDFs in ~/Books the catalog does not know yet
+bookshelf scan                   # PDFs in ~/Books and ~/Papers the catalog does not know yet
 bookshelf index-pages            # index the text of your PDFs, page by page
 bookshelf search --pages "zero knowledge"   # which pages of your PDFs discuss it
 bookshelf stats                  # catalog statistics
 bookshelf serve --open           # web UI
-bookshelf backup                 # snapshot next to the database
+bookshelf backup                 # snapshot next to the database (--remote: Proton Drive)
 bookshelf export -o bookshelf.json   # and `bookshelf import` to restore
 ```
 
@@ -98,7 +109,8 @@ Books are referenced by full ID, short ID (last 8 characters) or ISBN. Run
 the library with covers and filters (area, topic, level, format), a page per
 book (TOC, notes, related books and a graph of its connections), search, the
 whole library as a graph of books joined by their topics or by topic
-similarity, and your reading log. Covers are downloaded once from Open Library
+similarity, your reading log, learning paths with their progress, papers and
+the wish list. Covers are downloaded once from Open Library
 and cached locally; `--no-covers` keeps everything offline.
 
 To keep it always available on macOS, `bookshelf service install` runs it as a
@@ -179,6 +191,21 @@ page. `bookshelf serve` streams the file registered on the book's PDF copy
 PDFs without a text layer (scans) are flagged by `index-pages` and stay
 unsearchable until OCRed.
 
+### Papers
+
+A paper is a catalog entry with its venue and DOI, arXiv or ePrint identifiers.
+Keep the PDFs in `~/Papers` (`papers_root`); `bookshelf scan` checks that folder
+too. Give the `add-paper` skill a PDF or a link. `bookshelf papers` lists them,
+and search covers them along with books.
+
+### Wish list
+
+A wished book is a catalog entry with no copies, so search, lists and counts
+leave it out. Add one by asking Claude (the `wishlist` skill, which can also
+rank the list during a sale), and see it with `bookshelf wishlist
+[--publisher springer]`. `bookshelf wishlist bought <book>` moves it to your
+library.
+
 ### Configuration
 
 `~/.config/bookshelf/config.toml`:
@@ -187,6 +214,9 @@ unsearchable until OCRed.
 db_path     = "~/.local/share/bookshelf/bookshelf.db"
 embed_model = "nomic-embed-text"   # "off" disables semantic search
 pdf_root    = "~/Books"            # relative PDF paths are resolved against it
+papers_root = "~/Papers"           # PDFs of scientific papers
+backup_dir  = "/my-files/Bookshelf"  # Proton Drive folder of the remote backup
+# proton_drive = "/path/to/proton-drive"   # if it is not in PATH
 ```
 
 ## With Claude
@@ -200,6 +230,7 @@ pdf_root    = "~/Books"            # relative PDF paths are resolved against it
 | `add-book-from-url` | A publisher or store link, or a bare ISBN |
 | `add-book-from-pdf` | A PDF of the book, or just its front matter / contents pages |
 | `add-book-from-photo` | A cover, copyright page or a shelf of spines |
+| `add-paper` | A paper's PDF, DOI, arXiv or ePrint link |
 
 > Add this one: https://link.springer.com/book/10.1007/978-3-031-41026-0
 
@@ -210,6 +241,8 @@ Intake assumes a physical copy unless you say otherwise.
 **Curating and studying.** `retag-library` reviews the taxonomy and book
 classification. `learning-path` builds a chapter-level study plan from your
 books, and works in any session where the MCP server is registered.
+`reading-notes` turns a dictation into a note, `reading-progress` records what
+you finished, and `wishlist` keeps the books you may buy.
 
 **Everywhere else.** Register the server read-only for all your sessions:
 
@@ -218,9 +251,10 @@ claude mcp add --scope user bookshelf -- bookshelf mcp
 ```
 
 Read tools: `search`, `get_book`, `get_toc`, `browse`, `list_taxonomy`,
-`related_books`, `locate_in_pdf`, `search_pages`, `scan_library`, `reading_log`, `get_notes`. Usage tools
-`log_reading` and `add_note` record what you read and think, only when you ask
-(the `reading-notes` skill turns a dictation into a note).
+`related_books`, `locate_in_pdf`, `search_pages`, `scan_library`, `reading_log`,
+`get_notes`, `learning_paths`, `book_progress`. Usage tools `log_reading`,
+`add_note`, `save_learning_path`, `mark_progress` and `mark_path_progress`
+record what you read, think and plan, only when you ask.
 Write tools — `lookup_isbn`, `add_book`, `update_book`, `manage_topics`,
 `relate_books` — need `bookshelf mcp --write`, which this repository's
 `.mcp.json` enables.
