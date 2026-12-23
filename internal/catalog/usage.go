@@ -161,6 +161,8 @@ func (s *Service) DeleteReading(ctx context.Context, id uuid.UUID) error {
 type ShelfItem struct {
 	Book    BookSummary `json:"book"`
 	Reading Reading     `json:"reading"`
+	// Percent read, for books being read with something marked.
+	Percent *int `json:"percent,omitempty"`
 }
 
 // ReadingLog lists books by their latest reading, most recently updated
@@ -183,7 +185,17 @@ func (s *Service) ReadingLog(ctx context.Context, status ReadingStatus) ([]Shelf
 		if status != "" && r.Status != string(status) {
 			continue
 		}
-		out = append(out, ShelfItem{Book: byID[r.BookID.UUID], Reading: readingFrom(r)})
+		item := ShelfItem{Book: byID[r.BookID.UUID], Reading: readingFrom(r)}
+		if r.Status == string(ReadingNow) {
+			p, err := s.BookProgress(ctx, r.BookID.UUID)
+			if err != nil {
+				return nil, err
+			}
+			if p != nil {
+				item.Percent = &p.Percent
+			}
+		}
+		out = append(out, item)
 	}
 	return out, nil
 }

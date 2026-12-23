@@ -603,6 +603,7 @@ Copying a skill (e.g. `learning-path`) to `~/.claude/skills/` makes it global.
 | `reading-notes` | Voice or typed reading sessions: confirm book and chapter, keep the user's words and language, add an English rendering, save with `add_note` and echo back what was saved. |
 | `wishlist` | Keep books to maybe buy and rank them against gaps and owned books when an offer arrives. |
 | `add-paper` | Add a scientific paper (PDF, DOI, arXiv, ePrint) and place it in a learning path. |
+| `reading-progress` | Mark finished or skipped chapters and report the percentage. |
 | `learning-path` | For a goal, search the catalog, read the relevant TOCs, and produce an ordered chapter-level path using owned books, with prerequisites and explicit gaps (books worth acquiring). |
 
 ---
@@ -689,6 +690,8 @@ Tracked as GitHub milestones and issues in `rmunoz/bookshelf`.
 - [x] Scientific papers: catalog entries with a `paper` object (table
   `papers`), PDFs in `papers_root` (default `~/Papers`). Listed apart from
   books; search, page index, notes and learning paths cover both.
+- [x] Reading progress: table `progress` (usage) holds done and skipped TOC
+  entries, shared by book pages and learning paths; percentage by body pages.
 - [x] Wish list: a catalog entry with a `wish` and no copy (table `wishes`).
   Left out of listings, search, counts and paths until a copy is added; part
   of the book document, so export/import keep it.

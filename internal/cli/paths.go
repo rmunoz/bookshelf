@@ -52,7 +52,9 @@ func printPath(w io.Writer, p catalog.Path) {
 		lipgloss.Fprintf(w, "\n%d. %s %s\n", st.Number, st.Title, dimStyle.Render(st.Estimate))
 		for _, it := range st.Items {
 			mark := "○"
-			if it.DoneOn != "" {
+			if it.Skipped {
+				mark = dimStyle.Render("–")
+			} else if it.DoneOn != "" {
 				mark = okStyle.Render("✓")
 			}
 			what := it.Task

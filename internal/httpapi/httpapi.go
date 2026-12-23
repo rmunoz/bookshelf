@@ -222,7 +222,12 @@ func (h *handler) usage(w http.ResponseWriter, r *http.Request) {
 		h.failFor(w, r, err)
 		return
 	}
-	h.reply(w, map[string]any{"readings": nonNil(readings), "notes": nonNil(notes)})
+	progress, err := h.svc.BookProgress(ctx, b.ID)
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, map[string]any{"readings": nonNil(readings), "notes": nonNil(notes), "progress": progress})
 }
 
 func (h *handler) readingLog(w http.ResponseWriter, r *http.Request) {
