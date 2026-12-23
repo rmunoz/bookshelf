@@ -1,9 +1,9 @@
 // bookshelf web UI: a read-only view of the catalog. Hash routes:
-//   #/                       library (?area=&topic=&level=&format=)
+//   #/                       reading: books in progress, log and recent notes
+//   #/library                library (?area=&topic=&level=&format=)
 //   #/book/<id>              book page
 //   #/graph                  library graph (?area=&topic=&mode=topics|books)
 //   #/search?q=              full-text search
-//   #/reading                reading log and recent notes
 //   #/wishlist?publisher=    books to maybe buy
 //   #/papers                 scientific papers
 //   #/paths, #/path/<id>     saved learning paths and their progress
@@ -105,7 +105,7 @@ function card(b, extra = raw("")) {
 
 function sidebar(f) {
   const areas = state.taxonomy.areas.filter((a) => a.books > 0 || a.slug === f.area);
-  const link = (patch) => `#/${query({ ...f, ...patch })}`;
+  const link = (patch) => `#/library${query({ ...f, ...patch })}`;
   const total = areas.reduce((sum, a) => sum + a.books, 0);
   const tree = (ts) => html`<ul>${ts.map((t) => html`<li>
       <a href="${link({ topic: t.slug === f.topic ? "" : t.slug })}" class="${t.slug === f.topic ? "on" : ""}">${t.name}<span class="count">${topicTotal(t) || ""}</span></a>
@@ -138,7 +138,7 @@ async function libraryView(params) {
   const topic = f.topic ? state.topics.get(f.topic) : null;
   const title = topic ? topic.name : f.area ? areaName(f.area) : "Library";
   const crumbs = topic
-    ? html`<div class="crumbs"><a href="#/${query({ area: topic.area })}">${areaName(topic.area)}</a>${topicPath(f.topic).slice(0, -1).map((t) => html` › <a href="#/${query({ topic: t.slug })}">${t.name}</a>`)}</div>`
+    ? html`<div class="crumbs"><a href="#/library${query({ area: topic.area })}">${areaName(topic.area)}</a>${topicPath(f.topic).slice(0, -1).map((t) => html` › <a href="#/library${query({ topic: t.slug })}">${t.name}</a>`)}</div>`
     : raw("");
   const lede = topic?.description ? html`<p class="lede">${topic.description}</p>` : f.area && state.areas.get(f.area)?.description ? html`<p class="lede">${state.areas.get(f.area).description}</p>` : raw("");
   const graphLink = `#/graph${query({ area: f.area, topic: f.topic })}`;
@@ -190,7 +190,7 @@ async function bookView(id) {
     ["Pages", b.page_count], ["ISBN", b.isbn13 || b.isbn10], ["Series", b.series ? `${b.series.name}${b.series.position ? ` #${b.series.position}` : ""}` : ""],
     ["Owned", [...new Set(b.copies.map((c) => c.format))].join(", ") || (b.wish ? "No: on your wish list" : "—")], ["Language", b.language && b.language !== "en" ? b.language : ""],
   ].filter(([, v]) => v);
-  const topics = b.topics.map((t, i) => html`<a class="chip ${i === 0 ? "primary" : ""}" href="#/${query({ topic: t })}" title="${topicPath(t).map((x) => x.name).join(" › ")}">${topicName(t)}</a>`);
+  const topics = b.topics.map((t, i) => html`<a class="chip ${i === 0 ? "primary" : ""}" href="#/library${query({ topic: t })}" title="${topicPath(t).map((x) => x.name).join(" › ")}">${topicName(t)}</a>`);
   const tocCount = (es) => es.reduce((n, e) => n + 1 + tocCount(e.children || []), 0);
 
   show(html`<article class="book">
@@ -201,7 +201,7 @@ async function bookView(id) {
       ${b.source_url ? html`<a class="btn" href="${b.source_url}" target="_blank" rel="noopener noreferrer">${b.paper ? "Source" : "Publisher page"} ↗</a>` : ""}
     </div>
     <div>
-      <div class="crumbs"><a href="#/${query({ area: b.area })}">${areaName(b.area)}</a></div>
+      <div class="crumbs"><a href="#/library${query({ area: b.area })}">${areaName(b.area)}</a></div>
       <h1>${b.title}</h1>
       ${b.subtitle ? html`<div class="subtitle">${b.subtitle}</div>` : ""}
       <div class="byline">${authors}</div>
@@ -272,7 +272,7 @@ async function bookView(id) {
 }
 
 function openNode(n) {
-  location.hash = n.kind === "book" ? `#/book/${n.id}` : `#/${query({ topic: n.slug })}`;
+  location.hash = n.kind === "book" ? `#/book/${n.id}` : `#/library${query({ topic: n.slug })}`;
 }
 
 function noteCard(n, withBook = false) {
@@ -284,22 +284,39 @@ function noteCard(n, withBook = false) {
   </div>`;
 }
 
+function continueCard(it) {
+  const at = (e) => html`${[e.label, e.title].filter(Boolean).join(" ")}`;
+  const link = `#/book/${it.book.id}`;
+  return html`<article class="panel continue">
+    <a href="${link}">${cover(it.book)}</a>
+    <div>
+      <h3><a href="${link}">${it.book.title}</a></h3>
+      <div class="muted">${it.book.authors.join(", ")}${it.reading.started_on ? ` · since ${it.reading.started_on}` : ""}</div>
+      ${it.percent != null ? html`<div class="book-progress">${progressBar(it.percent, 100)}<span class="muted">${it.percent}% read</span></div>` : ""}
+      ${it.next ? html`<p class="next">${it.chapter ? html`<span class="muted">${at(it.chapter)}</span><br>` : ""}<strong>Next:</strong> ${at(it.next)}${it.next.page_start ? html` <span class="muted">· p. ${it.next.page_start}</span>` : ""}</p>` : ""}
+      ${it.notes.length ? html`<div class="notes">${it.notes.map((n) => noteCard(n))}</div>
+        ${it.note_count > it.notes.length ? html`<p><a href="${link}">All ${it.note_count} notes →</a></p>` : ""}` : html`<p class="muted">No notes yet.</p>`}
+    </div>
+  </article>`;
+}
+
 async function readingView() {
-  const [{ log }, { notes }] = await Promise.all([api("reading"), api("notes?limit=20")]);
+  const [{ books }, { log }, { notes }] = await Promise.all([api("continue"), api("reading"), api("notes?limit=20")]);
+  // The books in progress already show their notes.
+  const current = new Set(books.map((it) => it.book.id));
+  const others = notes.filter((n) => !current.has(n.book_id));
   const col = (status, title, empty) => {
     const items = log.filter((it) => it.reading.status === status);
     return html`<section class="col"><h2>${title} <span class="muted">${items.length || ""}</span></h2>
-      ${items.length ? html`<div class="shelf">${items.map((it) => card(it.book, html`${status === "reading" && it.percent != null ? html`${progressBar(it.percent, 100)}<div class="muted">${it.percent}% read</div>` : ""}<div class="row">${readingDates(it.reading)} <span class="stars">${stars(it.reading.rating)}</span></div>`))}</div>` : html`<p class="muted">${empty}</p>`}
+      ${items.length ? html`<div class="shelf">${items.map((it) => card(it.book, html`<div class="row">${readingDates(it.reading)} <span class="stars">${stars(it.reading.rating)}</span></div>`))}</div>` : html`<p class="muted">${empty}</p>`}
     </section>`;
   };
-  show(html`<div class="page-head"><h1>Reading</h1><span class="muted">kept apart from the catalog</span></div>
-    ${col("reading", "Reading now", "Nothing in progress. Log a book with: bookshelf read <book>")}
+  show(html`<div class="page-head"><h1>Continue reading</h1></div>
+    <section class="col">${books.length ? html`<div class="continue-list">${books.map(continueCard)}</div>` : html`<p class="muted">Nothing in progress. Log a book with: bookshelf read <book></p>`}</section>
     ${col("want", "Up next", "Nothing queued: bookshelf read <book> want")}
     ${col("finished", "Finished", "Nothing finished yet.")}
     ${log.some((it) => ["abandoned", "reference"].includes(it.reading.status)) ? html`${col("reference", "For reference", "")}${col("abandoned", "Set aside", "")}` : ""}
-    <section class="col"><h2>Recent notes</h2>
-      ${notes.length ? html`<div class="notes">${notes.map((n) => noteCard(n, true))}</div>` : html`<p class="muted">No notes yet: bookshelf notes add <book> [--entry 3.2] <text></p>`}
-    </section>`);
+    ${others.length ? html`<section class="col"><h2>Notes on other books</h2><div class="notes">${others.map((n) => noteCard(n, true))}</div></section>` : ""}`);
 }
 
 // ---------- papers
@@ -517,16 +534,17 @@ async function route() {
   const params = new URLSearchParams(qs || "");
   const parts = (path || "/").split("/").filter(Boolean);
   document.querySelectorAll("[data-nav]").forEach((a) =>
-    a.classList.toggle("active", a.dataset.nav === (["graph", "reading", "paths", "wishlist", "papers"].includes(parts[0]) ? parts[0] : parts[0] === "path" ? "paths" : parts[0] ? "" : "library")));
+    a.classList.toggle("active", a.dataset.nav === (["library", "graph", "paths", "wishlist", "papers"].includes(parts[0]) ? parts[0] : parts[0] === "path" ? "paths" : parts[0] ? "" : "reading")));
   try {
     if (!state.taxonomy) await loadTaxonomy();
     switch (parts[0]) {
-      case undefined: return await libraryView(params);
+      case undefined: return await readingView();
+      case "library": return await libraryView(params);
       case "book": return await bookView(decodeURIComponent(parts[1] || ""));
       case "graph": return await graphView(params);
       case "search": return await searchView(params);
       case "pdf": return await pdfView(decodeURIComponent(parts[1] || ""), params);
-      case "reading": return await readingView();
+      case "reading": return await readingView(); // old bookmarks
       case "paths": return await pathsView();
       case "wishlist": return await wishlistView(params);
       case "papers": return await papersView();

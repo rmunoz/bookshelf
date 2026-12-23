@@ -625,7 +625,7 @@ by each client, so it needs no service.
 
 - **API** (`internal/httpapi`, stdlib `ServeMux`, GET only): `config`,
   `stats`, `taxonomy`, `books` (filters), `books/{ref}`, `books/{ref}/related`,
-  `books/{ref}/usage`, `reading`, `paths`, `paths/{ref}`, `notes`, `search`, `graph`. File paths of
+  `books/{ref}/usage`, `reading`, `continue`, `paths`, `paths/{ref}`, `notes`, `search`, `graph`. File paths of
   copies are never returned.
 - **UI** (`web/static`, embedded, vanilla ES modules, no build step):
   - Library: covers grid with filters by area, topic, level, format and
@@ -638,7 +638,9 @@ by each client, so it needs no service.
     books** (edges by topic similarity, with a closeness slider, plus
     explicit relations as coloured arrows). Force-directed SVG, grouped by
     area, with pan/zoom, drag, hover highlight and find.
-  - Reading: reading now, up next, finished, and recent notes.
+  - Reading (the start page): each book in progress with percentage, the next
+    pending entry after the last one done, and its three latest notes; then up
+    next, finished, and notes on other books.
   - Wish list: books to maybe buy, by priority, filtered by publisher.
   - Papers: the scientific papers.
   - Paths: saved learning paths with progress, and each path's steps with the
