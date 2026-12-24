@@ -49,7 +49,8 @@ locally. See [DESIGN.md](DESIGN.md) for the design.
 - **Curation.** A retagging skill merges near-duplicate topics, splits
   overloaded ones, fixes parents and levels, and clears review flags. Book
   relations (prerequisite, follow-up, companion, alternative, new edition) are
-  kept deliberately sparse.
+  kept deliberately sparse; the `suggest-relations` skill proposes non-obvious
+  ones, chapter to chapter, for you to approve.
 - **Three ways to browse.** A terminal UI, a read-only web UI (library with
   covers and filters, book pages, a graph of books joined by topics or by
   similarity, search, reading log, learning paths, papers, wish list) and a CLI where every read command takes
@@ -248,7 +249,8 @@ book against your topics, shows a summary and writes it once you confirm.
 Intake assumes a physical copy unless you say otherwise.
 
 **Curating and studying.** `retag-library` reviews the taxonomy and book
-classification. `learning-path` builds a chapter-level study plan from your
+classification. `suggest-relations` proposes links between chapters of different
+books. `learning-path` builds a chapter-level study plan from your
 books, and works in any session where the MCP server is registered.
 `reading-notes` turns a dictation into a note, `reading-progress` records what
 you finished, and `wishlist` keeps the books you may buy.
