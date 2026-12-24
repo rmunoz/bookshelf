@@ -2,9 +2,13 @@ package catalog
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
+
+	"github.com/rmunoz/bookshelf/internal/store"
+	"github.com/rmunoz/bookshelf/internal/store/db"
 )
 
 // ExportVersion is the version of the export format.
@@ -123,6 +127,12 @@ func (s *Service) Import(ctx context.Context, x Export) (ImportReport, error) {
 			r.BooksUpdated++
 		case errors.Is(err, ErrNotFound):
 			res, err = s.AddBook(ctx, b)
+			// A restore keeps when each book arrived.
+			if err == nil && !b.AddedAt.IsZero() {
+				err = s.st.InTx(ctx, func(tx store.Tx) error {
+					return tx.SetAddedAt(ctx, db.SetAddedAtParams{ID: dbID(b.ID), AddedAt: sql.NullTime{Time: b.AddedAt, Valid: true}})
+				})
+			}
 			r.BooksCreated++
 		}
 		if err != nil {

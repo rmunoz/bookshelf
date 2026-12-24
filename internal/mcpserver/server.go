@@ -75,6 +75,11 @@ func New(svc *catalog.Service, o Options) *mcp.Server {
 		Annotations: readOnly,
 	}, h.browse)
 	mcp.AddTool(s, &mcp.Tool{
+		Name:        "review_queue",
+		Description: "Books flagged for review, each with the notes on what was uncertain and the fields that are empty.",
+		Annotations: readOnly,
+	}, h.reviewQueue)
+	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_taxonomy",
 		Description: "Areas and the hierarchical topic vocabulary, with book counts and scope notes.",
 		Annotations: readOnly,
@@ -281,6 +286,7 @@ type browseIn struct {
 	Publisher   string `json:"publisher,omitempty" jsonschema:"substring of the publisher name"`
 	Papers      bool   `json:"papers,omitempty" jsonschema:"list the scientific papers instead of the books"`
 	Limit       int    `json:"limit,omitempty" jsonschema:"page size (default 50)"`
+	Sort        string `json:"sort,omitempty" jsonschema:"added: most recently added first (default: by title)"`
 	Offset      int    `json:"offset,omitempty" jsonschema:"items to skip"`
 }
 
@@ -293,7 +299,7 @@ func (h *handlers) browse(ctx context.Context, _ *mcp.CallToolRequest, in browse
 		Kind: kind,
 		Area: in.Area, Topic: in.Topic, Level: catalog.Level(in.Level), Format: catalog.Format(in.Format),
 		Text: in.Text, NeedsReview: in.NeedsReview, Reading: catalog.ReadingStatus(in.Reading),
-		Wished: in.Wishlist, Publisher: in.Publisher,
+		Wished: in.Wishlist, Publisher: in.Publisher, Sort: in.Sort,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -305,6 +311,14 @@ func (h *handlers) browse(ctx context.Context, _ *mcp.CallToolRequest, in browse
 	start := min(max(in.Offset, 0), total)
 	end := min(start+in.Limit, total)
 	return result(map[string]any{"books": books[start:end], "total": total, "offset": start})
+}
+
+func (h *handlers) reviewQueue(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+	queue, err := h.svc.ReviewQueue(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return result(map[string]any{"books": queue, "total": len(queue)})
 }
 
 type taxonomyIn struct {

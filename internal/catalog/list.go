@@ -3,10 +3,13 @@ package catalog
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"uuid"
 
+	"github.com/rmunoz/bookshelf/internal/store/db"
 	"github.com/rmunoz/bookshelf/internal/store/dbtype"
 )
 
@@ -26,7 +29,12 @@ type Filter struct {
 	Publisher string `json:"publisher,omitempty"` // case-insensitive substring
 	// Kind is "" for books, KindPaper for papers or KindAny for both.
 	Kind string `json:"kind,omitempty"`
+	// Sort is "" for by title or SortAdded for newest first.
+	Sort string `json:"sort,omitempty"`
 }
+
+// SortAdded orders a listing by AddedAt, newest first.
+const SortAdded = "added"
 
 // Kinds of catalog entry, besides the default (books).
 const (
@@ -37,8 +45,11 @@ const (
 // Priorities of a wish, highest first.
 var Priorities = []string{"high", "medium", "low"}
 
-// ListBooks returns book summaries matching f, sorted by title.
+// ListBooks returns book summaries matching f, in the order f.Sort asks for.
 func (s *Service) ListBooks(ctx context.Context, f Filter) ([]BookSummary, error) {
+	if f.Sort != "" && f.Sort != SortAdded {
+		return nil, &ValidationError{Problems: []string{fmt.Sprintf("sort %q: want %q or nothing (by title)", f.Sort, SortAdded)}}
+	}
 	all, err := s.summaries(ctx)
 	if err != nil {
 		return nil, err
@@ -68,6 +79,10 @@ func (s *Service) ListBooks(ctx context.Context, f Filter) ([]BookSummary, error
 		}
 		out = append(out, b)
 	}
+	if f.Sort == SortAdded {
+		// Stable, so books added together stay in title order.
+		slices.SortStableFunc(out, func(a, b BookSummary) int { return b.AddedAt.Compare(a.AddedAt) })
+	}
 	return out, nil
 }
 
@@ -76,6 +91,14 @@ func matchesText(b BookSummary, text string) bool {
 		return true
 	}
 	return slices.ContainsFunc(b.Authors, func(a string) bool { return strings.Contains(strings.ToLower(a), text) })
+}
+
+// addedAt falls back to the creation date for rows written without it.
+func addedAt(b db.Book) time.Time {
+	if b.AddedAt.Valid {
+		return b.AddedAt.Time
+	}
+	return b.CreatedAt
 }
 
 // summaries loads every book in compact form. With a few thousand books at
@@ -135,6 +158,7 @@ func (s *Service) summaries(ctx context.Context) ([]BookSummary, error) {
 			ID: b.ID.UUID, Title: b.Title, Subtitle: b.Subtitle.String, Edition: b.Edition.String,
 			PublishedYear: int(b.PublishedYear.Int64), ISBN13: b.Isbn13.String, Area: areaSlug[b.AreaID], Level: Level(b.Level.String),
 			NeedsReview: b.NeedsReview, Publisher: b.Publisher.String, Authors: []string{}, Topics: []string{}, Formats: []Format{},
+			AddedAt: addedAt(b),
 		}
 		byID[b.ID] = &out[i]
 	}
@@ -197,7 +221,7 @@ func (s *Service) Summary(ctx context.Context, id uuid.UUID) (BookSummary, error
 func SummaryOf(b Book) BookSummary {
 	sum := BookSummary{
 		ID: b.ID, Title: b.Title, Subtitle: b.Subtitle, Edition: b.Edition, PublishedYear: b.PublishedYear, ISBN13: b.ISBN13,
-		Publisher: b.Publisher, Wish: b.Wish, Paper: b.Paper,
+		Publisher: b.Publisher, Wish: b.Wish, Paper: b.Paper, AddedAt: b.AddedAt,
 		Area: b.Area, Topics: b.Topics, Level: b.Level, NeedsReview: b.NeedsReview,
 		Authors: []string{}, Formats: []Format{},
 	}

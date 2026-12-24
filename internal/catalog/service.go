@@ -147,6 +147,7 @@ func loadBook(ctx context.Context, q *db.Queries, id uuid.UUID) (Book, error) {
 		NeedsReview:   row.NeedsReview,
 		CreatedAt:     row.CreatedAt,
 		UpdatedAt:     row.UpdatedAt,
+		AddedAt:       addedAt(row),
 		Authors:       []Contributor{},
 		Topics:        []string{},
 		Copies:        []Copy{},
@@ -339,6 +340,16 @@ func (s *Service) save(ctx context.Context, b Book, create bool) (SaveResult, er
 		}
 
 		id := dbID(b.ID)
+		// Buying a wished book is when it arrives.
+		bought := false
+		if !create && b.Wish == nil {
+			switch _, err := tx.GetWish(ctx, id); {
+			case err == nil:
+				bought = true
+			case !errors.Is(err, sql.ErrNoRows):
+				return err
+			}
+		}
 		if create {
 			err = tx.CreateBook(ctx, db.CreateBookParams{
 				ID: id, Title: b.Title, Subtitle: ns(b.Subtitle), AreaID: v.areaID,
@@ -347,7 +358,7 @@ func (s *Service) save(ctx context.Context, b Book, create bool) (SaveResult, er
 				Level: ns(string(b.Level)), Description: ns(b.Description), Prerequisites: ns(b.Prerequisites),
 				SeriesID: seriesID, SeriesPosition: seriesPos, SourceUrl: ns(b.SourceURL),
 				NeedsReview: b.NeedsReview, ReviewNotes: ns(strings.Join(b.ReviewNotes, "\n")),
-				CreatedAt: now, UpdatedAt: now,
+				CreatedAt: now, UpdatedAt: now, AddedAt: sql.NullTime{Time: now, Valid: true},
 			})
 		} else {
 			err = tx.UpdateBook(ctx, db.UpdateBookParams{
@@ -359,6 +370,9 @@ func (s *Service) save(ctx context.Context, b Book, create bool) (SaveResult, er
 				NeedsReview: b.NeedsReview, ReviewNotes: ns(strings.Join(b.ReviewNotes, "\n")),
 				UpdatedAt: now,
 			})
+		}
+		if err == nil && bought {
+			err = tx.SetAddedAt(ctx, db.SetAddedAtParams{ID: id, AddedAt: sql.NullTime{Time: now, Valid: true}})
 		}
 		if err != nil {
 			return fmt.Errorf("store book: %w", err)

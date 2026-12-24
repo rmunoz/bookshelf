@@ -2,8 +2,8 @@
 INSERT INTO books (
     id, title, subtitle, area_id, publisher, published_year, edition, isbn13, isbn10,
     language, page_count, level, description, prerequisites, series_id, series_position,
-    source_url, needs_review, review_notes, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    source_url, needs_review, review_notes, created_at, updated_at, added_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: UpdateBook :exec
 UPDATE books SET
@@ -12,6 +12,9 @@ UPDATE books SET
     prerequisites = ?, series_id = ?, series_position = ?, source_url = ?, needs_review = ?,
     review_notes = ?, updated_at = ?
 WHERE id = ?;
+
+-- name: SetAddedAt :exec
+UPDATE books SET added_at = ? WHERE id = ?;
 
 -- name: DeleteBook :exec
 DELETE FROM books WHERE id = ?;

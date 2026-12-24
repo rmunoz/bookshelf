@@ -120,12 +120,14 @@ func addFromJSON(cmd *cobra.Command, a *app, svc *catalog.Service, path string) 
 func newListCmd(a *app) *cobra.Command {
 	var f catalog.Filter
 	var level, format string
+	var limit int
 	cmd := &cobra.Command{
 		Use:     "list [text]",
 		Aliases: []string{"ls"},
 		Short:   "List books, optionally filtered",
 		Example: `  bookshelf list --area mathematics --level introductory
   bookshelf list --topic analysis --format pdf
+  bookshelf list --sort added --limit 10
   bookshelf list axler`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -141,6 +143,9 @@ func newListCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if limit > 0 {
+				books = books[:min(limit, len(books))]
+			}
 			if a.asJSON {
 				return printJSON(cmd.OutOrStdout(), books)
 			}
@@ -150,6 +155,8 @@ func newListCmd(a *app) *cobra.Command {
 	}
 	filterFlags(cmd, &f, &level, &format)
 	cmd.Flags().BoolVar(&f.NeedsReview, "needs-review", false, "only books flagged for review")
+	cmd.Flags().StringVar(&f.Sort, "sort", "", "added: newest first (default: by title)")
+	cmd.Flags().IntVarP(&limit, "limit", "n", 0, "show at most this many books")
 	cmd.Flags().Var((*readingFlag)(&f.Reading), "reading", "latest reading status ("+statusNames()+", or none)")
 	jsonFlag(a, cmd)
 	return cmd

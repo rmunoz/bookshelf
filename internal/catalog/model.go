@@ -89,6 +89,9 @@ type Book struct {
 	IncomingRelations []Relation `json:"incoming_relations,omitempty"`
 	CreatedAt         time.Time  `json:"created_at,omitzero"`
 	UpdatedAt         time.Time  `json:"updated_at,omitzero"`
+	// AddedAt is when the book entered the library: when it was added or
+	// bought off the wish list.
+	AddedAt time.Time `json:"added_at,omitzero"`
 }
 
 // Contributor is an author, editor or translator.
@@ -170,6 +173,7 @@ type BookSummary struct {
 	Publisher string        `json:"publisher,omitempty"`
 	Wish      *Wish         `json:"wish,omitempty"`
 	Paper     *Paper        `json:"paper,omitempty"`
+	AddedAt   time.Time     `json:"added_at,omitzero"`
 }
 
 // Area is a top-level field of knowledge. The set is small and closed.

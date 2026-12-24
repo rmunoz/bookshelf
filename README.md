@@ -75,6 +75,8 @@ Override it with `--db`, `BOOKSHELF_DB`, or `db_path` in
 bookshelf                        # browse the library (TUI)
 bookshelf search hilbert space   # titles, authors, topics and TOCs (words + meaning)
 bookshelf list --area mathematics --level introductory
+bookshelf list --sort added -n 10   # the latest arrivals
+bookshelf review                 # books flagged for review and what they miss
 bookshelf show 9783031410253 --toc
 bookshelf add --isbn 9783031410253   # form pre-filled from Open Library / Google Books
 bookshelf edit 258b4b1d          # edit a book document in $EDITOR
@@ -100,6 +102,9 @@ bookshelf backup                 # snapshot next to the database (--remote: Prot
 bookshelf export -o bookshelf.json   # and `bookshelf import` to restore
 ```
 
+In the terminal UI, `o` switches between title and recently added order and
+`r` shows only the books to review.
+
 Books are referenced by full ID, short ID (last 8 characters) or ISBN. Run
 `bookshelf --help` for everything.
 
@@ -112,8 +117,9 @@ log. It also has
 the library with covers and filters (area, topic, level, format), a page per
 book (TOC, notes, related books and a graph of its connections), search, the
 whole library as a graph of books joined by their topics or by topic
-similarity, learning paths with their progress, papers and
-the wish list. Covers are downloaded once from Open Library
+similarity, learning paths with their progress, papers,
+the wish list and the review queue. The library sorts by title or by what was
+added most recently (a wished book counts from when you bought it). Covers are downloaded once from Open Library
 and cached locally; `--no-covers` keeps everything offline.
 
 To keep it always available on macOS, `bookshelf service install` runs it as a
@@ -255,7 +261,7 @@ claude mcp add --scope user bookshelf -- bookshelf mcp
 
 Read tools: `search`, `get_book`, `get_toc`, `browse`, `list_taxonomy`,
 `related_books`, `locate_in_pdf`, `search_pages`, `scan_library`, `reading_log`,
-`get_notes`, `learning_paths`, `book_progress`. Usage tools `log_reading`,
+`get_notes`, `learning_paths`, `book_progress`, `review_queue`. Usage tools `log_reading`,
 `add_note`, `save_learning_path`, `mark_progress` and `mark_path_progress`
 record what you read, think and plan, only when you ask.
 Write tools — `lookup_isbn`, `add_book`, `update_book`, `manage_topics`,

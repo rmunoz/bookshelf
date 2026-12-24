@@ -83,4 +83,36 @@ func TestBrowseAndSearch(t *testing.T) {
 	}
 }
 
+func TestOrderAndReview(t *testing.T) {
+	ctx := t.Context()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := catalog.New(st)
+	for _, b := range []catalog.Book{
+		{Title: "Zeta", Area: "fiction"},
+		{Title: "Alpha", Area: "fiction", NeedsReview: true},
+	} {
+		if _, err := svc.AddBook(ctx, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := newModel(ctx, svc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+
+	press(t, m, "o")
+	if !strings.Contains(plain(m), "recently added") {
+		t.Errorf("order view:\n%s", plain(m))
+	}
+	press(t, m, "o", "r")
+	if view := plain(m); !strings.Contains(view, "to review") || strings.Contains(view, "Zeta") {
+		t.Errorf("review view:\n%s", view)
+	}
+}
+
 func plain(m *model) string { return ansi.Strip(m.View().Content) }

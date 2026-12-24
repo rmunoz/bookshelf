@@ -204,6 +204,8 @@ mark { background: color-mix(in srgb, var(--accent) 25%, transparent); color: in
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .seg button { border: 0; background: var(--panel); padding: 5px 12px; cursor: pointer; font-size: 14px; }
 .seg button.on { background: var(--accent); color: white; }
+.seg a { padding: 5px 12px; background: var(--panel); color: inherit; font-size: 14px; text-decoration: none; }
+.seg a.on { background: var(--accent); color: white; }
 .graph-box { position: relative; flex: 1; min-height: 420px; overflow: hidden; }
 .graph-box.small { height: 460px; flex: none; }
 .graph-box svg { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
@@ -289,6 +291,7 @@ mark { background: color-mix(in srgb, var(--accent) 25%, transparent); color: in
   .sidebar { position: static; max-height: none; }
   .book-side { max-width: 220px; }
   .top { flex-wrap: wrap; padding: 10px 16px; }
+  .top nav { flex-wrap: wrap; }
   main { padding: 16px; }
 }
 

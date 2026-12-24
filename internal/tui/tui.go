@@ -99,6 +99,8 @@ type model struct {
 	areaIdx int    // -1: all areas
 	query   string // active full-text query, "" in library mode
 	showTOC bool
+	newest  bool // order the library by arrival instead of title
+	review  bool // only books flagged for review
 
 	current  uuid.UUID
 	renderer *glamour.TermRenderer
@@ -136,7 +138,10 @@ func (m *model) Init() tea.Cmd { return tea.RequestBackgroundColor }
 
 // reload fills the list for the current mode (library or search).
 func (m *model) reload() error {
-	f := catalog.Filter{}
+	f := catalog.Filter{NeedsReview: m.review}
+	if m.newest {
+		f.Sort = catalog.SortAdded
+	}
 	if m.areaIdx >= 0 {
 		f.Area = m.areas[m.areaIdx].Slug
 	}
@@ -275,6 +280,17 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.err = m.reload()
 			return m, nil
+		case "o":
+			// Search results are ordered by relevance.
+			if m.query == "" {
+				m.newest = !m.newest
+				m.err = m.reload()
+			}
+			return m, nil
+		case "r":
+			m.review = !m.review
+			m.err = m.reload()
+			return m, nil
 		case "t":
 			m.showTOC = !m.showTOC
 			m.invalidate()
@@ -344,8 +360,14 @@ func (m *model) View() tea.View {
 		area = m.areas[m.areaIdx].Name
 	}
 	mode := "Library · " + area
+	if m.newest {
+		mode += " · recently added"
+	}
 	if m.query != "" {
 		mode = fmt.Sprintf("Search %q · %s", m.query, area)
+	}
+	if m.review {
+		mode += " · to review"
 	}
 	header := titleStyle.Render("bookshelf") + modeStyle.Render(mode)
 	if m.focus == focusSearch {
@@ -363,7 +385,7 @@ func (m *model) View() tea.View {
 		right.Width(m.detail.Width()+2).Render(m.detail.View()),
 	)
 
-	help := "↑/↓ move · / filter · s search · a area · t toc · tab details · q quit"
+	help := "↑/↓ move · / filter · s search · a area · o order · r review · t toc · tab details · q quit"
 	switch {
 	case m.focus == focusDetail:
 		help = "↑/↓ scroll · pgup/pgdn page · t toc · tab back · q quit"

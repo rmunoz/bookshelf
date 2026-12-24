@@ -48,6 +48,7 @@ type Book struct {
 	ReviewNotes    sql.NullString
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	AddedAt        sql.NullTime
 }
 
 type BookAuthor struct {

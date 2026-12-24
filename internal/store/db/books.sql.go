@@ -197,8 +197,8 @@ const createBook = `-- name: CreateBook :exec
 INSERT INTO books (
     id, title, subtitle, area_id, publisher, published_year, edition, isbn13, isbn10,
     language, page_count, level, description, prerequisites, series_id, series_position,
-    source_url, needs_review, review_notes, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    source_url, needs_review, review_notes, created_at, updated_at, added_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateBookParams struct {
@@ -223,6 +223,7 @@ type CreateBookParams struct {
 	ReviewNotes    sql.NullString
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	AddedAt        sql.NullTime
 }
 
 func (q *Queries) CreateBook(ctx context.Context, arg CreateBookParams) error {
@@ -248,6 +249,7 @@ func (q *Queries) CreateBook(ctx context.Context, arg CreateBookParams) error {
 		arg.ReviewNotes,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.AddedAt,
 	)
 	return err
 }
@@ -416,7 +418,7 @@ func (q *Queries) GetAuthorByName(ctx context.Context, name string) (Author, err
 }
 
 const getBook = `-- name: GetBook :one
-SELECT id, title, subtitle, area_id, publisher, published_year, edition, isbn13, isbn10, language, page_count, level, description, prerequisites, series_id, series_position, source_url, needs_review, review_notes, created_at, updated_at FROM books WHERE id = ?
+SELECT id, title, subtitle, area_id, publisher, published_year, edition, isbn13, isbn10, language, page_count, level, description, prerequisites, series_id, series_position, source_url, needs_review, review_notes, created_at, updated_at, added_at FROM books WHERE id = ?
 `
 
 func (q *Queries) GetBook(ctx context.Context, id dbtype.UUID) (Book, error) {
@@ -444,12 +446,13 @@ func (q *Queries) GetBook(ctx context.Context, id dbtype.UUID) (Book, error) {
 		&i.ReviewNotes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AddedAt,
 	)
 	return i, err
 }
 
 const getBookByISBN = `-- name: GetBookByISBN :one
-SELECT id, title, subtitle, area_id, publisher, published_year, edition, isbn13, isbn10, language, page_count, level, description, prerequisites, series_id, series_position, source_url, needs_review, review_notes, created_at, updated_at FROM books WHERE isbn13 = ?1 OR isbn10 = ?1 LIMIT 1
+SELECT id, title, subtitle, area_id, publisher, published_year, edition, isbn13, isbn10, language, page_count, level, description, prerequisites, series_id, series_position, source_url, needs_review, review_notes, created_at, updated_at, added_at FROM books WHERE isbn13 = ?1 OR isbn10 = ?1 LIMIT 1
 `
 
 func (q *Queries) GetBookByISBN(ctx context.Context, isbn sql.NullString) (Book, error) {
@@ -477,6 +480,7 @@ func (q *Queries) GetBookByISBN(ctx context.Context, isbn sql.NullString) (Book,
 		&i.ReviewNotes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AddedAt,
 	)
 	return i, err
 }
@@ -787,7 +791,7 @@ func (q *Queries) ListBookTopics(ctx context.Context, bookID dbtype.UUID) ([]Lis
 }
 
 const listBooks = `-- name: ListBooks :many
-SELECT id, title, subtitle, area_id, publisher, published_year, edition, isbn13, isbn10, language, page_count, level, description, prerequisites, series_id, series_position, source_url, needs_review, review_notes, created_at, updated_at FROM books ORDER BY title
+SELECT id, title, subtitle, area_id, publisher, published_year, edition, isbn13, isbn10, language, page_count, level, description, prerequisites, series_id, series_position, source_url, needs_review, review_notes, created_at, updated_at, added_at FROM books ORDER BY title
 `
 
 func (q *Queries) ListBooks(ctx context.Context) ([]Book, error) {
@@ -821,6 +825,7 @@ func (q *Queries) ListBooks(ctx context.Context) ([]Book, error) {
 			&i.ReviewNotes,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AddedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1127,6 +1132,20 @@ func (q *Queries) SaveWish(ctx context.Context, arg SaveWishParams) error {
 		arg.Note,
 		arg.AddedOn,
 	)
+	return err
+}
+
+const setAddedAt = `-- name: SetAddedAt :exec
+UPDATE books SET added_at = ? WHERE id = ?
+`
+
+type SetAddedAtParams struct {
+	AddedAt sql.NullTime
+	ID      dbtype.UUID
+}
+
+func (q *Queries) SetAddedAt(ctx context.Context, arg SetAddedAtParams) error {
+	_, err := q.db.ExecContext(ctx, setAddedAt, arg.AddedAt, arg.ID)
 	return err
 }
 
