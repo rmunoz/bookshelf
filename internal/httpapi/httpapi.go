@@ -54,6 +54,7 @@ func Handler(svc *catalog.Service, o Options) http.Handler {
 	mux.HandleFunc("GET /api/books/{ref}/related", h.related)
 	mux.HandleFunc("GET /api/books/{ref}/usage", h.usage)
 	mux.HandleFunc("GET /api/reading", h.readingLog)
+	mux.HandleFunc("GET /api/review", h.reviewQueue)
 	mux.HandleFunc("GET /api/continue", h.continueReading)
 	mux.HandleFunc("GET /api/paths", h.paths)
 	mux.HandleFunc("GET /api/paths/{ref}", h.path)
@@ -159,11 +160,16 @@ func filterFrom(r *http.Request) catalog.Filter {
 		Wished:      q.Get("wished") == "true",
 		Publisher:   q.Get("publisher"),
 		Kind:        q.Get("kind"),
+		Sort:        q.Get("sort"),
 	}
 }
 
 func (h *handler) books(w http.ResponseWriter, r *http.Request) {
 	books, err := h.svc.ListBooks(r.Context(), filterFrom(r))
+	if _, bad := errors.AsType[*catalog.ValidationError](err); bad {
+		h.fail(w, r, http.StatusBadRequest, err)
+		return
+	}
 	if err != nil {
 		h.failFor(w, r, err)
 		return
@@ -229,6 +235,15 @@ func (h *handler) usage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.reply(w, map[string]any{"readings": nonNil(readings), "notes": nonNil(notes), "progress": progress})
+}
+
+func (h *handler) reviewQueue(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.ReviewQueue(r.Context())
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, map[string]any{"books": items})
 }
 
 func (h *handler) readingLog(w http.ResponseWriter, r *http.Request) {

@@ -181,6 +181,7 @@ CREATE TABLE books (
     source_url      TEXT,                     -- where metadata was extracted from
     needs_review    INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1)),
     review_notes    TEXT,                     -- what Claude was unsure about
+    added_at        DATETIME,                 -- entered the library (reset when a wish is bought)
     created_at      DATETIME NOT NULL,
     updated_at      DATETIME NOT NULL
 );
@@ -513,7 +514,8 @@ tree, live full-text search.
 | Command | Description |
 |---|---|
 | `bookshelf add` | Interactive form (`huh`). `--isbn <isbn>` pre-fills from Open Library / Google Books. `--json <file\|->` adds a book document. |
-| `bookshelf list` | Table of books with filters: `--area`, `--topic`, `--level`, `--format`, `--needs-review`. |
+| `bookshelf list` | Table of books with filters: `--area`, `--topic`, `--level`, `--format`, `--needs-review`, `--sort added`, `--limit`. |
+| `bookshelf review` | Books flagged for review with their review notes and empty fields. |
 | `bookshelf show <id\|isbn>` | Book detail rendered with glamour; `--toc` to include the TOC. |
 | `bookshelf search <query>` | Full-text (later hybrid) search, grouped by book. |
 | `bookshelf edit <id>` | Opens the book document in `$EDITOR`, validates, saves. |
@@ -557,7 +559,7 @@ Book references accept a full ID, the short ID (last 8 characters) or an ISBN.
 | `search` | read | `query`, optional `area`, `topic`, `level`, `format`, `limit`, `entries_per_book`, `mode` | Hits grouped by book with matching TOC entries and their path; `semantic` status |
 | `get_book` | read | `book` | Book document without TOC, plus TOC entry count |
 | `get_toc` | read | `book`, optional `entry_id`, `max_depth` | TOC (sub)tree |
-| `browse` | read | `area`, `topic`, `level`, `format`, `text`, `needs_review`, `reading`, `limit`, `offset` | Compact book list, paginated |
+| `browse` | read | `area`, `topic`, `level`, `format`, `text`, `needs_review`, `reading`, `sort`, `limit`, `offset` | Compact book list, paginated |
 | `list_taxonomy` | read | optional `area` | Areas and topic tree with book counts |
 | `related_books` | read | `book` | Relations in both directions, plus closest books by topic |
 | `locate_in_pdf` | read | `book`, optional `entry` | PDF path and page range of a chapter/section, to read with Claude's own file tools |

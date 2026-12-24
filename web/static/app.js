@@ -1,6 +1,7 @@
 // bookshelf web UI: a read-only view of the catalog. Hash routes:
 //   #/                       reading: books in progress, log and recent notes
-//   #/library                library (?area=&topic=&level=&format=)
+//   #/library                library (?area=&topic=&level=&format=&sort=added)
+//   #/review                 books flagged for review and what they miss
 //   #/book/<id>              book page
 //   #/graph                  library graph (?area=&topic=&mode=topics|books)
 //   #/search?q=              full-text search
@@ -132,7 +133,7 @@ async function libraryView(params) {
   const f = {
     area: params.get("area") || "", topic: params.get("topic") || "",
     level: params.get("level") || "", format: params.get("format") || "",
-    reading: params.get("reading") || "",
+    reading: params.get("reading") || "", sort: params.get("sort") || "",
   };
   const { books } = await api(`books${query(f)}`);
   const topic = f.topic ? state.topics.get(f.topic) : null;
@@ -148,9 +149,10 @@ async function libraryView(params) {
     <section>
       ${crumbs}
       <div class="page-head"><h1>${title}</h1><span class="muted">${plural(books.length, "book")}</span>
-        <div class="actions"><a class="btn" href="${graphLink}">◎ View as graph</a></div></div>
+        <div class="actions"><span class="seg">${[["", "By title"], ["added", "Recently added"]].map(([v, label]) => html`<a class="${f.sort === v ? "on" : ""}" href="#/library${query({ ...f, sort: v })}">${label}</a>`)}</span>
+        <a class="btn" href="${graphLink}">◎ View as graph</a></div></div>
       ${lede}
-      ${books.length ? html`<div class="grid">${books.map((b) => card(b))}</div>` : html`<div class="empty">No books here yet.</div>`}
+      ${books.length ? html`<div class="grid">${books.map((b) => card(b, f.sort ? html`<div class="row">added ${fmtDate(b.added_at)}</div>` : raw("")))}</div>` : html`<div class="empty">No books here yet.</div>`}
     </section>
   </div>`);
 }
@@ -344,6 +346,22 @@ async function wishlistView(params) {
         ${b.wish.note ? html`<div class="muted">${b.wish.note}</div>` : ""}</div>`))}</div></section>` : html`<div class="empty">Nothing on the wish list. Ask Claude to add a book you are thinking of buying.</div>`}`);
 }
 
+// ---------- review queue
+
+async function reviewView() {
+  const { books } = await api("review");
+  show(html`<div class="page-head"><h1>Review queue</h1><span class="muted">${plural(books.length, "book")}</span></div>
+    ${books.length ? html`<p class="muted">To clear one, tell Claude what the printed book says.</p>
+      <div class="results">${books.map((it) => html`<a class="panel result" href="#/book/${it.book.id}">
+        ${cover(it.book)}
+        <div>
+          <h3>${it.book.title}</h3>
+          <div class="muted">${it.book.authors.join(", ")}</div>
+          ${it.notes.length ? html`<ul>${it.notes.map((n) => html`<li>${n}</li>`)}</ul>` : ""}
+          ${it.missing.length ? html`<div class="chips">${it.missing.map((m) => html`<span class="chip flag">no ${m}</span>`)}</div>` : ""}
+        </div></a>`)}</div>` : html`<div class="empty">Nothing to review.</div>`}`);
+}
+
 // ---------- learning paths
 
 const progressBar = (done, total) => html`<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><span style="width:${total ? Math.round((100 * done) / total) : 0}%"></span></div>`;
@@ -534,7 +552,7 @@ async function route() {
   const params = new URLSearchParams(qs || "");
   const parts = (path || "/").split("/").filter(Boolean);
   document.querySelectorAll("[data-nav]").forEach((a) =>
-    a.classList.toggle("active", a.dataset.nav === (["library", "graph", "paths", "wishlist", "papers"].includes(parts[0]) ? parts[0] : parts[0] === "path" ? "paths" : parts[0] ? "" : "reading")));
+    a.classList.toggle("active", a.dataset.nav === (["library", "graph", "paths", "wishlist", "papers", "review"].includes(parts[0]) ? parts[0] : parts[0] === "path" ? "paths" : parts[0] ? "" : "reading")));
   try {
     if (!state.taxonomy) await loadTaxonomy();
     switch (parts[0]) {
@@ -548,6 +566,7 @@ async function route() {
       case "paths": return await pathsView();
       case "wishlist": return await wishlistView(params);
       case "papers": return await papersView();
+      case "review": return await reviewView();
       case "path": return await pathView(decodeURIComponent(parts[1] || ""));
       default: show(html`<div class="empty">Page not found.</div>`);
     }

@@ -32,7 +32,7 @@ func (s *Service) PatchBook(ctx context.Context, id uuid.UUID, patch json.RawMes
 	if err := json.Unmarshal(patch, &changes); err != nil {
 		return Book{}, SaveResult{}, fmt.Errorf("decode patch: %w", err)
 	}
-	for _, k := range []string{"id", "incoming_relations", "created_at", "updated_at"} {
+	for _, k := range []string{"id", "incoming_relations", "created_at", "updated_at", "added_at"} {
 		delete(changes, k)
 	}
 

@@ -18,7 +18,7 @@ CLI fallback: `go run ./cmd/bookshelf topics`, `list --json`, `edit`.
 2. `browse` each area (paginate) to see every book's topics and level.
    For books whose classification looks doubtful, `get_book` and, if needed,
    `get_toc` with `max_depth: 1`.
-3. `browse` with `needs_review: true`: open review notes.
+3. `review_queue`: flagged books with their review notes and empty fields.
 
 ## 2. Diagnose
 
