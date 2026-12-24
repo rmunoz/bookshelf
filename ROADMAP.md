@@ -3,8 +3,9 @@
 Ideas worth keeping, none of them committed or scheduled. Figures are from the
 catalog as of 2026-12-23.
 
-## Suggested relations
+## Chapter-level relations
 
-There are only 11 explicit relations between books and papers. Claude could
-propose prerequisites and companions from the tables of contents, to be
-approved one by one, which would make the graph and book pages more useful.
+The `suggest-relations` skill keeps the chapters of a relation in its note.
+Storing them as TOC entry references would let the web book page mark the
+related chapter in the contents, and let Claude mention it when a reading
+session starts on that chapter.
