@@ -30,7 +30,9 @@ Books on the wish list are not owned: search, browse and counts leave them out. 
 
 Saved learning paths (ordered steps through chapters of owned books, with progress, also shown in the web UI) are in learning_paths: check them when the user asks what to read next or where they are. Call save_learning_path only after the user has seen the path and agreed, and mark_path_progress only when they say what they finished.
 
-When the user owns a PDF of a book and wants to go into a chapter or section (explain it, work through it, check a definition), call locate_in_pdf and read just those pages of the file with your file reading tool; do not read whole books. To find where a concept is actually discussed inside the PDFs (not just in titles and chapter names), call search_pages: it matches the text of every indexed PDF page and returns the PDF page, printed page and section, ready to read.`
+When the user owns a PDF of a book and wants to go into a chapter or section (explain it, work through it, check a definition), call locate_in_pdf and read just those pages of the file with your file reading tool; do not read whole books. To find where a concept is actually discussed inside the PDFs (not just in titles and chapter names), call search_pages: it matches the text of every indexed PDF page and returns the PDF page, printed page and section, ready to read.
+
+get_toc and related_books return links: chapters of this book that connect to a chapter of another, with how, and whether the user has read the other side. When the user starts, is reading or is about to start a chapter that has links, say so in a line or two; offer to open the other pages, or to refresh the idea if they already read it.`
 
 const writeInstructions = `
 
@@ -167,7 +169,7 @@ func New(svc *catalog.Service, o Options) *mcp.Server {
 		}, h.manageTopics)
 		mcp.AddTool(s, &mcp.Tool{
 			Name:        "relate_books",
-			Description: "Add or remove a relation from one book to another. Kinds: prerequisite (from before to), follow_up (to continues from), companion, alternative, new_edition (to is newer).",
+			Description: "Add or remove a relation from one book to another. Kinds: prerequisite (from before to), follow_up (to continues from), companion, alternative, new_edition (to is newer). With from_entry and/or to_entry it links those chapters instead, note required; a pair can have several.",
 		}, h.relateBooks)
 	}
 	return s
@@ -178,7 +180,7 @@ func Run(ctx context.Context, svc *catalog.Service, o Options) error {
 	return New(svc, o).Run(ctx, &mcp.StdioTransport{})
 }
 
-const documentHelp = `Fields: title (required), subtitle, edition, authors [{name, role: author|editor|translator}], publisher, published_year, isbn13/isbn10, language (default "en"), page_count, area (slug, required), topics [slugs, must exist], primary_topic, level (introductory|intermediate|advanced|reference), description (short, own words), prerequisites, series {name, position}, copies [{format: physical|pdf|epub|other, file_path, url}], toc [{kind: part|chapter|section|appendix|front|back, label, title, page_start, page_end, children: [...]}], relations [{kind, book_id}], source_url, needs_review, review_notes [strings: what is uncertain].`
+const documentHelp = `Fields: title (required), subtitle, edition, authors [{name, role: author|editor|translator}], publisher, published_year, isbn13/isbn10, language (default "en"), page_count, area (slug, required), topics [slugs, must exist], primary_topic, level (introductory|intermediate|advanced|reference), description (short, own words), prerequisites, series {name, position}, copies [{format: physical|pdf|epub|other, file_path, url}], toc [{kind: part|chapter|section|appendix|front|back, label, title, page_start, page_end, children: [...]}], relations [{kind, book_id, note, links [{from_entry, to_entry, note}]}] (keep existing links when rewriting relations), source_url, needs_review, review_notes [strings: what is uncertain].`
 
 // result returns v as compact JSON text only. Structured content would send
 // the same payload twice and double its cost in the model's context.
@@ -271,7 +273,23 @@ func (h *handlers) getTOC(ctx context.Context, _ *mcp.CallToolRequest, in tocIn)
 	if err != nil {
 		return nil, nil, err
 	}
-	return result(map[string]any{"book_id": b.ID, "title": b.Title, "toc": toc})
+	links, err := h.svc.BookLinks(ctx, b.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if o.EntryID != uuid.Nil() {
+		// The whole subtree, whatever max_depth cut off.
+		full, err := h.svc.GetTOC(ctx, b.ID, catalog.TOCOptions{EntryID: o.EntryID})
+		if err != nil {
+			return nil, nil, err
+		}
+		links = catalog.LinksUnder(links, full[0])
+	}
+	out := map[string]any{"book_id": b.ID, "title": b.Title, "toc": toc}
+	if len(links) > 0 {
+		out["links"] = links
+	}
+	return result(out)
 }
 
 type browseIn struct {
@@ -359,8 +377,12 @@ func (h *handlers) relatedBooks(ctx context.Context, _ *mcp.CallToolRequest, in 
 			byTopic = append(byTopic, nearBook{r.Book.ID, r.Book.Title, float64(int(r.Score*100)) / 100, r.SharedTopics, r.NearTopics})
 		}
 	}
+	links, err := h.svc.BookLinks(ctx, b.ID)
+	if err != nil {
+		return nil, nil, err
+	}
 	return result(map[string]any{
-		"book_id": b.ID, "title": b.Title, "outgoing": b.Relations, "incoming": b.IncomingRelations, "by_topic": byTopic,
+		"book_id": b.ID, "title": b.Title, "outgoing": b.Relations, "incoming": b.IncomingRelations, "links": links, "by_topic": byTopic,
 	})
 }
 
@@ -694,8 +716,11 @@ type relateIn struct {
 	From   string `json:"from" jsonschema:"book id, short id or ISBN"`
 	Kind   string `json:"kind" jsonschema:"prerequisite, follow_up, companion, alternative or new_edition"`
 	To     string `json:"to" jsonschema:"book id, short id or ISBN"`
-	Note   string `json:"note,omitempty" jsonschema:"why they are related"`
-	Remove bool   `json:"remove,omitempty" jsonschema:"remove the relation instead of adding it"`
+	Note   string `json:"note,omitempty" jsonschema:"why they are related; with an entry, how the two chapters connect"`
+	Remove bool   `json:"remove,omitempty" jsonschema:"remove the relation instead of adding it (with an entry, only that chapter link)"`
+
+	FromEntry string `json:"from_entry,omitempty" jsonschema:"chapter or section of the from book: label (\"3.2\"), exact title or TOC entry id; makes this a chapter link"`
+	ToEntry   string `json:"to_entry,omitempty" jsonschema:"chapter or section of the to book, like from_entry"`
 }
 
 func (h *handlers) relateBooks(ctx context.Context, _ *mcp.CallToolRequest, in relateIn) (*mcp.CallToolResult, any, error) {
@@ -708,9 +733,15 @@ func (h *handlers) relateBooks(ctx context.Context, _ *mcp.CallToolRequest, in r
 		return nil, nil, err
 	}
 	kind := catalog.RelationKind(in.Kind)
-	if in.Remove {
+	chapters := in.FromEntry != "" || in.ToEntry != ""
+	switch {
+	case chapters && in.Remove:
+		err = h.svc.UnlinkChapters(ctx, from.ID, kind, to.ID, in.FromEntry, in.ToEntry)
+	case chapters:
+		err = h.svc.LinkChapters(ctx, from.ID, kind, to.ID, in.FromEntry, in.ToEntry, in.Note)
+	case in.Remove:
 		err = h.svc.Unrelate(ctx, from.ID, kind, to.ID)
-	} else {
+	default:
 		err = h.svc.Relate(ctx, from.ID, kind, to.ID, in.Note)
 	}
 	if err != nil {

@@ -209,7 +209,12 @@ func (h *handler) related(w http.ResponseWriter, r *http.Request) {
 		h.failFor(w, r, err)
 		return
 	}
-	h.reply(w, map[string]any{"related": rel})
+	links, err := h.svc.BookLinks(ctx, b.ID)
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, map[string]any{"related": rel, "links": links})
 }
 
 func (h *handler) usage(w http.ResponseWriter, r *http.Request) {

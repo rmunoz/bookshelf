@@ -350,6 +350,33 @@ func (q *Queries) DeleteRelation(ctx context.Context, arg DeleteRelationParams) 
 	return result.RowsAffected()
 }
 
+const deleteRelationLink = `-- name: DeleteRelationLink :execrows
+DELETE FROM relation_links
+WHERE from_book_id = ? AND to_book_id = ? AND kind = ? AND from_entry = ? AND to_entry = ?
+`
+
+type DeleteRelationLinkParams struct {
+	FromBookID dbtype.UUID
+	ToBookID   dbtype.UUID
+	Kind       string
+	FromEntry  string
+	ToEntry    string
+}
+
+func (q *Queries) DeleteRelationLink(ctx context.Context, arg DeleteRelationLinkParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteRelationLink,
+		arg.FromBookID,
+		arg.ToBookID,
+		arg.Kind,
+		arg.FromEntry,
+		arg.ToEntry,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteToc = `-- name: DeleteToc :exec
 DELETE FROM toc_entries WHERE book_id = ?
 `
@@ -365,6 +392,29 @@ DELETE FROM wishes WHERE book_id = ?
 
 func (q *Queries) DeleteWish(ctx context.Context, bookID dbtype.UUID) error {
 	_, err := q.db.ExecContext(ctx, deleteWish, bookID)
+	return err
+}
+
+const ensureRelation = `-- name: EnsureRelation :exec
+INSERT INTO book_relations (from_book_id, to_book_id, kind, note, created_at)
+VALUES (?, ?, ?, NULL, ?)
+ON CONFLICT (from_book_id, to_book_id, kind) DO NOTHING
+`
+
+type EnsureRelationParams struct {
+	FromBookID dbtype.UUID
+	ToBookID   dbtype.UUID
+	Kind       string
+	CreatedAt  time.Time
+}
+
+func (q *Queries) EnsureRelation(ctx context.Context, arg EnsureRelationParams) error {
+	_, err := q.db.ExecContext(ctx, ensureRelation,
+		arg.FromBookID,
+		arg.ToBookID,
+		arg.Kind,
+		arg.CreatedAt,
+	)
 	return err
 }
 
@@ -994,6 +1044,43 @@ func (q *Queries) ListPapers(ctx context.Context) ([]Paper, error) {
 	return items, nil
 }
 
+const listRelationLinks = `-- name: ListRelationLinks :many
+SELECT from_book_id, to_book_id, kind, from_entry, to_entry, note, created_at FROM relation_links
+WHERE from_book_id = ?1 OR to_book_id = ?1
+ORDER BY created_at, from_entry, to_entry
+`
+
+func (q *Queries) ListRelationLinks(ctx context.Context, bookID dbtype.UUID) ([]RelationLink, error) {
+	rows, err := q.db.QueryContext(ctx, listRelationLinks, bookID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RelationLink{}
+	for rows.Next() {
+		var i RelationLink
+		if err := rows.Scan(
+			&i.FromBookID,
+			&i.ToBookID,
+			&i.Kind,
+			&i.FromEntry,
+			&i.ToEntry,
+			&i.Note,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSeries = `-- name: ListSeries :many
 SELECT id, name, created_at FROM series
 `
@@ -1110,6 +1197,35 @@ func (q *Queries) SavePaper(ctx context.Context, arg SavePaperParams) error {
 		arg.Doi,
 		arg.Arxiv,
 		arg.Eprint,
+	)
+	return err
+}
+
+const saveRelationLink = `-- name: SaveRelationLink :exec
+INSERT INTO relation_links (from_book_id, to_book_id, kind, from_entry, to_entry, note, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (from_book_id, to_book_id, kind, from_entry, to_entry) DO UPDATE SET note = excluded.note
+`
+
+type SaveRelationLinkParams struct {
+	FromBookID dbtype.UUID
+	ToBookID   dbtype.UUID
+	Kind       string
+	FromEntry  string
+	ToEntry    string
+	Note       string
+	CreatedAt  time.Time
+}
+
+func (q *Queries) SaveRelationLink(ctx context.Context, arg SaveRelationLinkParams) error {
+	_, err := q.db.ExecContext(ctx, saveRelationLink,
+		arg.FromBookID,
+		arg.ToBookID,
+		arg.Kind,
+		arg.FromEntry,
+		arg.ToEntry,
+		arg.Note,
+		arg.CreatedAt,
 	)
 	return err
 }

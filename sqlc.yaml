@@ -13,6 +13,7 @@ sql:
       - internal/store/migrations/00013_papers.sql
       - internal/store/migrations/00014_progress.sql
       - internal/store/migrations/00015_added_at.sql
+      - internal/store/migrations/00016_relation_links.sql
     queries: internal/store/queries
     gen:
       go:

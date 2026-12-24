@@ -117,6 +117,16 @@ func TestIntakeFlow(t *testing.T) {
 		t.Fatalf("toc depth 1: %+v", toc)
 	}
 
+	// A chapter link shows with the contents of either book.
+	call(t, cs, "relate_books", map[string]any{"from": "9783031410253", "kind": "companion", "to": catalog.ShortID(second.ID), "from_entry": "6B", "note": "why"}, nil)
+	var linked struct {
+		Links []catalog.BookLink `json:"links"`
+	}
+	call(t, cs, "get_toc", map[string]any{"book": added.ID.String(), "max_depth": 1}, &linked)
+	if len(linked.Links) != 1 || linked.Links[0].Entry == nil || linked.Links[0].Entry.Label != "6B" {
+		t.Fatalf("links: %+v", linked.Links)
+	}
+
 	var upd struct {
 		Book catalog.BookSummary `json:"book"`
 	}
