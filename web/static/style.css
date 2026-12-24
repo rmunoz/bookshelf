@@ -169,6 +169,12 @@ a:hover > .cover, .card:hover .cover { transform: translateY(-2px); }
 .prose { max-width: 72ch; font-size: 16px; }
 .section { margin-top: 36px; }
 .section > h2 { font-size: 20px; margin-bottom: 14px; display: flex; align-items: baseline; gap: 12px; }
+.fold > summary { list-style: none; cursor: pointer; }
+#notes { scroll-margin-top: 72px; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary h2 { font-size: 20px; margin-bottom: 14px; display: flex; align-items: baseline; gap: 12px; }
+.fold > summary h2::before { content: "▸"; color: var(--muted); font-size: 13px; width: 12px; }
+.fold[open] > summary h2::before { content: "▾"; }
 .section > h2 .actions { margin-left: auto; display: flex; gap: 8px; font-family: var(--sans); font-weight: 400; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
 

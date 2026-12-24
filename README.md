@@ -113,11 +113,12 @@ Books are referenced by full ID, short ID (last 8 characters) or ISBN. Run
 ### Web UI
 
 `bookshelf serve --open` starts a read-only web UI on http://127.0.0.1:7878.
-It opens on **Continue reading**: each book in progress with how far you got,
+It opens on the library, with covers and filters (area, topic, level,
+format). The **Reading** page has each book in progress with how far you got,
 the next section and your latest notes, followed by the rest of the reading
-log. It also has
-the library with covers and filters (area, topic, level, format), a page per
-book (TOC, notes, related books and a graph of its connections), search, the
+log. There is also a page per
+book (a graph of its connections, TOC, chapter links, related books and your
+foldable notes), search, the
 whole library as a graph of books joined by their topics or by topic
 similarity, learning paths with their progress, papers,
 the wish list and the review queue. The library sorts by title or by what was

@@ -1,6 +1,6 @@
 // bookshelf web UI: a read-only view of the catalog. Hash routes:
-//   #/                       reading: books in progress, log and recent notes
-//   #/library                library (?area=&topic=&level=&format=&sort=added)
+//   #/, #/library            library (?area=&topic=&level=&format=&sort=added)
+//   #/reading                books in progress, log and recent notes
 //   #/review                 books flagged for review and what they miss
 //   #/book/<id>              book page
 //   #/graph                  library graph (?area=&topic=&mode=topics|books)
@@ -180,7 +180,7 @@ function relationChip(r) {
   return html`<span class="chip rel-chip" style="background:var(--rel-${raw(kind)})">${incoming ? "← " : "→ "}${text}</span>`;
 }
 
-async function bookView(id) {
+async function bookView(id, openNotes = false) {
   const ref = encodeURIComponent(id);
   const [b, { related, links }, usage] = await Promise.all([api(`books/${ref}`), api(`books/${ref}/related`), api(`books/${ref}/usage`)]);
   const latest = usage.readings[0];
@@ -224,9 +224,10 @@ async function bookView(id) {
         <div id="ego-legend"></div>
       </section>
 
-      ${usage.notes.length ? html`<section class="section">
-        <h2>Your notes <span class="muted" style="font-size:14px;font-family:var(--sans);font-weight:400">${plural(usage.notes.length, "note")}</span></h2>
-        <div class="notes">${usage.notes.map(noteCard)}</div>
+      ${b.toc?.length ? html`<section class="section">
+        <h2>Contents <span class="muted" style="font-size:14px;font-family:var(--sans);font-weight:400">${plural(tocCount(b.toc), "entry").replace("entrys", "entries")}</span>
+          <span class="actions"><button class="btn" id="toc-toggle">Expand all</button></span></h2>
+        <div class="panel toc">${tocList(b.toc, 0, notedEntries, marks, linked)}</div>
       </section>` : ""}
 
       ${links.length ? html`<section class="section">
@@ -243,11 +244,10 @@ async function bookView(id) {
           </div>`))}</div>` : html`<p class="muted">No related books yet: they appear as you add books with nearby topics.</p>`}
       </section>
 
-      ${b.toc?.length ? html`<section class="section">
-        <h2>Contents <span class="muted" style="font-size:14px;font-family:var(--sans);font-weight:400">${plural(tocCount(b.toc), "entry").replace("entrys", "entries")}</span>
-          <span class="actions"><button class="btn" id="toc-toggle">Expand all</button></span></h2>
-        <div class="panel toc">${tocList(b.toc, 0, notedEntries, marks, linked)}</div>
-      </section>` : ""}
+      ${usage.notes.length ? html`<details class="section fold" id="notes">
+        <summary><h2>Your notes <span class="muted" style="font-size:14px;font-family:var(--sans);font-weight:400">${plural(usage.notes.length, "note")}</span></h2></summary>
+        <div class="notes">${usage.notes.map(noteCard)}</div>
+      </details>` : ""}
     </div>
   </article>`);
 
@@ -257,6 +257,7 @@ async function bookView(id) {
   }));
   app.querySelectorAll(".note-mark").forEach((m) => m.addEventListener("click", (ev) => {
     ev.preventDefault();
+    document.getElementById("notes").open = true;
     document.getElementById(`note-${m.dataset.note}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
   }));
   const toggle = document.getElementById("toc-toggle");
@@ -283,6 +284,11 @@ async function bookView(id) {
     drawEgo(btn.dataset.mode);
   });
   await drawEgo("topics");
+  const notes = document.getElementById("notes");
+  if (openNotes && notes) {
+    notes.open = true;
+    notes.scrollIntoView();
+  }
 }
 
 function openNode(n) {
@@ -320,7 +326,7 @@ function continueCard(it) {
       ${it.next ? html`<p class="next">${it.chapter ? html`<span class="muted">${at(it.chapter)}</span><br>` : ""}<strong>Next:</strong> ${at(it.next)}${it.next.page_start ? html` <span class="muted">· p. ${it.next.page_start}</span>` : ""}</p>` : ""}
       ${it.links?.length ? html`<p class="muted">Connects to other books:</p><div class="notes">${it.links.map((l) => linkCard(l))}</div>` : ""}
       ${it.notes.length ? html`<div class="notes">${it.notes.map((n) => noteCard(n))}</div>
-        ${it.note_count > it.notes.length ? html`<p><a href="${link}">All ${it.note_count} notes →</a></p>` : ""}` : html`<p class="muted">No notes yet.</p>`}
+        ${it.note_count > it.notes.length ? html`<p><a href="${link}?notes">All ${it.note_count} notes →</a></p>` : ""}` : html`<p class="muted">No notes yet.</p>`}
     </div>
   </article>`;
 }
@@ -575,17 +581,17 @@ async function route() {
   const params = new URLSearchParams(qs || "");
   const parts = (path || "/").split("/").filter(Boolean);
   document.querySelectorAll("[data-nav]").forEach((a) =>
-    a.classList.toggle("active", a.dataset.nav === (["library", "graph", "paths", "wishlist", "papers", "review"].includes(parts[0]) ? parts[0] : parts[0] === "path" ? "paths" : parts[0] ? "" : "reading")));
+    a.classList.toggle("active", a.dataset.nav === (["library", "graph", "paths", "wishlist", "papers", "review"].includes(parts[0]) ? parts[0] : parts[0] === "path" ? "paths" : parts[0] === "reading" ? "reading" : parts[0] ? "" : "library")));
   try {
     if (!state.taxonomy) await loadTaxonomy();
     switch (parts[0]) {
-      case undefined: return await readingView();
+      case undefined:
       case "library": return await libraryView(params);
-      case "book": return await bookView(decodeURIComponent(parts[1] || ""));
+      case "book": return await bookView(decodeURIComponent(parts[1] || ""), params.has("notes"));
       case "graph": return await graphView(params);
       case "search": return await searchView(params);
       case "pdf": return await pdfView(decodeURIComponent(parts[1] || ""), params);
-      case "reading": return await readingView(); // old bookmarks
+      case "reading": return await readingView();
       case "paths": return await pathsView();
       case "wishlist": return await wishlistView(params);
       case "papers": return await papersView();
@@ -596,7 +602,8 @@ async function route() {
   } catch (err) {
     show(html`<div class="error">${err.message}</div>`);
   } finally {
-    window.scrollTo(0, 0);
+    // ?notes has already scrolled to the notes.
+    if (!params.has("notes")) window.scrollTo(0, 0);
   }
 }
 
