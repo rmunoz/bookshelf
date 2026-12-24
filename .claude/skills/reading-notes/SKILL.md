@@ -63,6 +63,11 @@ one to delete).
 Only record things the user said as their reflection. Instructions, questions
 to you and chit-chat are not notes; answer those normally.
 
+When the session's notes are saved or corrected, refresh semantic search with
+`bookshelf embed` (Bash; it embeds only new or changed items). `add_note` does
+not do it, so without this step a note is found by its words but not by its
+meaning. If Ollama is not running, say so; the notes are saved either way.
+
 ## 4. Later: synthesis
 
 Summaries, slides or chapter digests are derived work: read the notes with
