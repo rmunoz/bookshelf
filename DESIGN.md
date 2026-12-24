@@ -647,17 +647,18 @@ by each client, so it needs no service.
   `books/{ref}/usage`, `reading`, `continue`, `paths`, `paths/{ref}`, `notes`, `search`, `graph`. File paths of
   copies are never returned.
 - **UI** (`web/static`, embedded, vanilla ES modules, no build step):
-  - Library: covers grid with filters by area, topic, level, format and
+  - Library (the start page): covers grid with filters by area, topic, level, format and
     reading status.
-  - Book page: metadata, reading status, notes (also marked in the TOC),
-    collapsible TOC, related books with the reasons (relation, shared or
-    nearby topics), and a **connections graph** of the book.
+  - Book page: metadata and reading status, a **connections graph** of the
+    book, collapsible TOC, chapter links, related books with the reasons
+    (relation, shared or nearby topics), and the notes, folded at the end
+    (also marked in the TOC).
   - Graph: the whole library either as **books ↔ topics** (books joined
     through their tags, topics nested under their parents) or **books ↔
     books** (edges by topic similarity, with a closeness slider, plus
     explicit relations as coloured arrows). Force-directed SVG, grouped by
     area, with pan/zoom, drag, hover highlight and find.
-  - Reading (the start page): each book in progress with percentage, the next
+  - Reading: each book in progress with percentage, the next
     pending entry after the last one done, and its three latest notes; then up
     next, finished, and notes on other books.
   - Wish list: books to maybe buy, by priority, filtered by publisher.
