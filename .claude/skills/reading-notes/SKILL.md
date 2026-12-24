@@ -36,11 +36,15 @@ say now with what they already wrote.
 Each reflection (a thought that stands on its own; split long dictations by
 idea) becomes one note:
 
-- `text`: the user's words, **in the language they spoke**. Fix only
-  transcription damage: punctuation, capitalization, paragraph breaks,
-  obvious mis-heard words or repeated false starts. Never summarize, never
-  rephrase, never "improve", never translate. Keep their first person and
-  tone. Technical terms they said in English inside Spanish stay as said.
+- `text`: the user's words, **in the language they spoke**. Fix transcription
+  damage (punctuation, capitalization, paragraph breaks, obvious mis-heard
+  words) and remove speech noise: filler words used as tics ("¿no?", "pues",
+  "bueno", "o sea", "um", "you know"), hums, hesitations, silence markers,
+  stutters and repeated false starts. Remove a word only when the sentence
+  means the same without it: keep a real question, and keep hedges that show
+  doubt ("creo que", "maybe"). Never summarize, never rephrase, never
+  "improve", never translate. Keep their first person, tone and way of putting
+  things. Technical terms they said in English inside Spanish stay as said.
 - `lang`: `es` or `en`, the main language of the text.
 - `text_en`: when `lang` is not `en`, an accurate English rendering (faithful,
   plain, keeping technical terms). It is only used to find the note by

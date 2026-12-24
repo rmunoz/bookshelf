@@ -346,7 +346,8 @@ CREATE VIRTUAL TABLE notes_fts USING fts5(
 
 Notes are the user's thinking, often dictated in a Claude session (the audio
 is never kept, only the transcription) in Spanish or English. `body` is their
-words in the original language, cleaned only for punctuation and paragraphs,
+words in the original language, cleaned for punctuation, paragraphs and
+speech noise (filler words, hums, false starts) but never rephrased,
 and it is the source of truth for quoting, slides and summaries; `lang` says
 which language it is. When it is not English, Claude also stores an English
 rendering in `body_en` at save time. That rendering exists only for search:
