@@ -126,6 +126,7 @@ func TestIntakeFlow(t *testing.T) {
 	if len(linked.Links) != 1 || linked.Links[0].Entry == nil || linked.Links[0].Entry.Label != "6B" {
 		t.Fatalf("links: %+v", linked.Links)
 	}
+	call(t, cs, "relate_books", map[string]any{"from": "9783031410253", "kind": "companion", "to": catalog.ShortID(second.ID), "remove": true}, nil)
 
 	var upd struct {
 		Book catalog.BookSummary `json:"book"`
