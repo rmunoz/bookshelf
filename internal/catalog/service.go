@@ -236,6 +236,21 @@ func loadBook(ctx context.Context, q *db.Queries, id uuid.UUID) (Book, error) {
 	for _, r := range in {
 		b.IncomingRelations = append(b.IncomingRelations, Relation{Kind: RelationKind(r.Kind), BookID: r.BookID.UUID, Note: r.Note.String, Title: r.Title})
 	}
+	links, err := q.ListRelationLinks(ctx, row.ID)
+	if err != nil {
+		return Book{}, err
+	}
+	for _, l := range links {
+		rels, other := b.Relations, l.ToBookID.UUID
+		if l.ToBookID == row.ID {
+			rels, other = b.IncomingRelations, l.FromBookID.UUID
+		}
+		for i := range rels {
+			if rels[i].BookID == other && string(rels[i].Kind) == l.Kind {
+				rels[i].Links = append(rels[i].Links, ChapterLink{FromEntry: parseEntryKey(l.FromEntry), ToEntry: parseEntryKey(l.ToEntry), Note: l.Note})
+			}
+		}
+	}
 	return b, nil
 }
 
@@ -481,6 +496,11 @@ func (s *Service) replaceChildren(ctx context.Context, tx store.Tx, b Book, v va
 			FromBookID: id, ToBookID: dbID(r.BookID), Kind: string(r.Kind), Note: ns(r.Note), CreatedAt: now,
 		}); err != nil {
 			return fmt.Errorf("relation to %s: %w", r.BookID, err)
+		}
+		for _, l := range r.Links {
+			if err := saveLink(ctx, tx.Queries, b.ID, r.Kind, r.BookID, l, now); err != nil {
+				return fmt.Errorf("chapter link to %s: %w", r.BookID, err)
+			}
 		}
 	}
 	return nil

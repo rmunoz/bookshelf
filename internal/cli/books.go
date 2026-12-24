@@ -459,7 +459,7 @@ func newRmCmd(a *app) *cobra.Command {
 }
 
 func newRelateCmd(a *app) *cobra.Command {
-	var note string
+	var note, fromEntry, toEntry string
 	var remove bool
 	kinds := make([]string, len(catalog.RelationKinds))
 	for i, k := range catalog.RelationKinds {
@@ -474,7 +474,10 @@ func newRelateCmd(a *app) *cobra.Command {
   follow_up      <to> continues where <from> ends
   companion      read side by side (exercises, solutions…)
   alternative    similar ground at a similar level
-  new_edition    <to> is a newer edition of <from>`,
+  new_edition    <to> is a newer edition of <from>
+
+With --from-entry or --to-entry (a chapter label, title or id) it links those
+chapters instead: --note says how they connect, and --remove drops the link.`,
 		Example: "  bookshelf relate 9783031410253 prerequisite 1b4f2c9e",
 		Args:    cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -492,9 +495,15 @@ func newRelateCmd(a *app) *cobra.Command {
 				return err
 			}
 			kind := catalog.RelationKind(args[1])
-			if remove {
+			chapters := fromEntry != "" || toEntry != ""
+			switch {
+			case chapters && remove:
+				err = svc.UnlinkChapters(ctx, from.ID, kind, to.ID, fromEntry, toEntry)
+			case chapters:
+				err = svc.LinkChapters(ctx, from.ID, kind, to.ID, fromEntry, toEntry, note)
+			case remove:
 				err = svc.Unrelate(ctx, from.ID, kind, to.ID)
-			} else {
+			default:
 				err = svc.Relate(ctx, from.ID, kind, to.ID, note)
 			}
 			if err != nil {
@@ -510,6 +519,8 @@ func newRelateCmd(a *app) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&note, "note", "", "why they are related")
 	cmd.Flags().BoolVar(&remove, "remove", false, "remove the relation")
+	cmd.Flags().StringVar(&fromEntry, "from-entry", "", "chapter or section of <from>")
+	cmd.Flags().StringVar(&toEntry, "to-entry", "", "chapter or section of <to>")
 	return cmd
 }
 

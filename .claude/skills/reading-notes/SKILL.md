@@ -23,6 +23,10 @@ At the start the user names the book and the chapter. Resolve them:
   `add_note`'s `entry` accepts its label ("3.2"), exact title or id. If the
   user moves to another chapter later, switch the entry; do not ask again
   unless it is ambiguous.
+- If `get_toc` returns `links` for that chapter or its sections, say in a line
+  or two what each connects to and how. Offer to open the other pages
+  (`locate_in_pdf`), or, when `read` is true, to refresh the idea, with
+  `get_notes` on the other book if there are any. Once per chapter; then go on.
 - Mention the book, chapter and the language you will assume in one line, and
   continue. Do not ask for confirmation of every note.
 - If the book's reading status is not "reading", offer once to log it

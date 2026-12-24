@@ -150,6 +150,9 @@ type Relation struct {
 	BookID uuid.UUID    `json:"book_id"`
 	Note   string       `json:"note,omitempty"`
 	Title  string       `json:"title,omitempty"` // read-only, for display
+	// Links are the chapters that connect; from_entry belongs to the book
+	// the relation starts at.
+	Links []ChapterLink `json:"links,omitempty"`
 }
 
 // BookSummary is the compact form used in lists and search results.

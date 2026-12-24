@@ -161,3 +161,22 @@ SELECT * FROM papers WHERE book_id = ?;
 
 -- name: ListPapers :many
 SELECT * FROM papers;
+
+-- name: EnsureRelation :exec
+INSERT INTO book_relations (from_book_id, to_book_id, kind, note, created_at)
+VALUES (?, ?, ?, NULL, ?)
+ON CONFLICT (from_book_id, to_book_id, kind) DO NOTHING;
+
+-- name: SaveRelationLink :exec
+INSERT INTO relation_links (from_book_id, to_book_id, kind, from_entry, to_entry, note, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (from_book_id, to_book_id, kind, from_entry, to_entry) DO UPDATE SET note = excluded.note;
+
+-- name: DeleteRelationLink :execrows
+DELETE FROM relation_links
+WHERE from_book_id = ? AND to_book_id = ? AND kind = ? AND from_entry = ? AND to_entry = ?;
+
+-- name: ListRelationLinks :many
+SELECT * FROM relation_links
+WHERE from_book_id = sqlc.arg(book_id) OR to_book_id = sqlc.arg(book_id)
+ORDER BY created_at, from_entry, to_entry;

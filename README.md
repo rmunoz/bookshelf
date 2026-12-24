@@ -50,7 +50,8 @@ locally. See [DESIGN.md](DESIGN.md) for the design.
   overloaded ones, fixes parents and levels, and clears review flags. Book
   relations (prerequisite, follow-up, companion, alternative, new edition) are
   kept deliberately sparse; the `suggest-relations` skill proposes non-obvious
-  ones, chapter to chapter, for you to approve.
+  ones, chapter to chapter, for you to approve. A linked chapter is marked on the
+  book page, and Claude mentions the connection when you get to it.
 - **Three ways to browse.** A terminal UI, a read-only web UI (library with
   covers and filters, book pages, a graph of books joined by topics or by
   similarity, search, reading log, learning paths, papers, wish list) and a CLI where every read command takes

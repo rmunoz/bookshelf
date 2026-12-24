@@ -175,6 +175,16 @@ type Reading struct {
 	UpdatedAt  time.Time
 }
 
+type RelationLink struct {
+	FromBookID dbtype.UUID
+	ToBookID   dbtype.UUID
+	Kind       string
+	FromEntry  string
+	ToEntry    string
+	Note       string
+	CreatedAt  time.Time
+}
+
 type Series struct {
 	ID        dbtype.UUID
 	Name      string

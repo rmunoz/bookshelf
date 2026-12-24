@@ -159,13 +159,15 @@ async function libraryView(params) {
 
 // ---------- book
 
-function tocList(entries, depth = 0, noted = new Set(), marks = new Map()) {
+function tocList(entries, depth = 0, noted = new Set(), marks = new Map(), linked = new Set()) {
   return html`<ul>${entries.map((e) => {
     const kind = e.kind || (depth === 0 ? "chapter" : "section");
     const mark = noted.has(e.id) ? html` <button class="note-mark" data-note="${e.id}" title="You have notes here">✎</button>` : "";
-    const row = (cls) => html`<div class="entry ${cls}" id="toc-${e.id}"><span class="label">${e.label || ""}</span><span>${e.title}${mark}${marks.get(e.id) === "done" ? html` <span class="read-mark" title="Read">✓</span>` : marks.get(e.id) === "skipped" ? html` <span class="muted">skipped</span>` : ""}</span><span class="page">${e.page_start || ""}</span></div>`;
+    const inside = (es = []) => es.some((c) => linked.has(c.id) || inside(c.children));
+    const link = linked.has(e.id) ? html` <button class="link-mark" data-link="${e.id}" title="Connects to another book">↔</button>` : inside(e.children) ? html` <span class="link-mark inside" title="A section inside connects to another book">↔</span>` : "";
+    const row = (cls) => html`<div class="entry ${cls}" id="toc-${e.id}"><span class="label">${e.label || ""}</span><span>${e.title}${mark}${link}${marks.get(e.id) === "done" ? html` <span class="read-mark" title="Read">✓</span>` : marks.get(e.id) === "skipped" ? html` <span class="muted">skipped</span>` : ""}</span><span class="page">${e.page_start || ""}</span></div>`;
     if (e.children?.length) {
-      return html`<li class="k-${kind}"><details ${raw(depth === 0 ? "" : "")}><summary>${row("")}</summary>${tocList(e.children, depth + 1, noted, marks)}</details></li>`;
+      return html`<li class="k-${kind}"><details ${raw(depth === 0 ? "" : "")}><summary>${row("")}</summary>${tocList(e.children, depth + 1, noted, marks, linked)}</details></li>`;
     }
     return html`<li class="k-${kind}">${row("leaf")}</li>`;
   })}</ul>`;
@@ -180,9 +182,10 @@ function relationChip(r) {
 
 async function bookView(id) {
   const ref = encodeURIComponent(id);
-  const [b, { related }, usage] = await Promise.all([api(`books/${ref}`), api(`books/${ref}/related`), api(`books/${ref}/usage`)]);
+  const [b, { related, links }, usage] = await Promise.all([api(`books/${ref}`), api(`books/${ref}/related`), api(`books/${ref}/usage`)]);
   const latest = usage.readings[0];
   const notedEntries = new Set(usage.notes.map((n) => n.entry_id).filter(Boolean));
+  const linked = new Set(links.map((l) => l.entry?.id).filter(Boolean));
   const marks = new Map([...(usage.progress?.done || []).map((e) => [e, "done"]), ...(usage.progress?.skipped || []).map((e) => [e, "skipped"])]);
   document.title = `${b.title} · bookshelf`;
   const authors = b.authors.map((a) => (a.role && a.role !== "author" ? `${a.name} (${a.role})` : a.name)).join(", ");
@@ -226,6 +229,11 @@ async function bookView(id) {
         <div class="notes">${usage.notes.map(noteCard)}</div>
       </section>` : ""}
 
+      ${links.length ? html`<section class="section">
+        <h2>Chapter links <span class="muted" style="font-size:14px;font-family:var(--sans);font-weight:400">${plural(links.length, "link")}</span></h2>
+        <div class="notes">${links.map((l, i) => linkCard(l, links[i - 1]?.entry?.id !== l.entry?.id))}</div>
+      </section>` : ""}
+
       <section class="section">
         <h2>Related books</h2>
         ${related.length ? html`<div class="related">${related.map((r) => card(r.book, html`<div class="why">
@@ -238,11 +246,15 @@ async function bookView(id) {
       ${b.toc?.length ? html`<section class="section">
         <h2>Contents <span class="muted" style="font-size:14px;font-family:var(--sans);font-weight:400">${plural(tocCount(b.toc), "entry").replace("entrys", "entries")}</span>
           <span class="actions"><button class="btn" id="toc-toggle">Expand all</button></span></h2>
-        <div class="panel toc">${tocList(b.toc, 0, notedEntries, marks)}</div>
+        <div class="panel toc">${tocList(b.toc, 0, notedEntries, marks, linked)}</div>
       </section>` : ""}
     </div>
   </article>`);
 
+  app.querySelectorAll("button.link-mark").forEach((m) => m.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    document.getElementById(`link-${m.dataset.link}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }));
   app.querySelectorAll(".note-mark").forEach((m) => m.addEventListener("click", (ev) => {
     ev.preventDefault();
     document.getElementById(`note-${m.dataset.note}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -277,6 +289,16 @@ function openNode(n) {
   location.hash = n.kind === "book" ? `#/book/${n.id}` : `#/library${query({ topic: n.slug })}`;
 }
 
+const entryName = (e) => [e.label, e.title].filter(Boolean).join(" ");
+
+// linkCard shows a chapter link; anchor marks the first one of its chapter.
+function linkCard(l, anchor = false) {
+  return html`<div class="panel note" id="${anchor && l.entry ? `link-${l.entry.id}` : ""}">
+    <div class="note-head"><span class="where">${l.entry ? entryName(l.entry) : "Whole book"} ↔ <a href="#/book/${l.book_id}">${l.title}</a>${l.other_entry ? ` › ${entryName(l.other_entry)}` : ""}</span>${l.other_entry?.page_start ? html`<span class="muted">p. ${l.other_entry.page_start}</span>` : ""} <span class="badge">${l.read ? "read" : "not read yet"}</span></div>
+    <div class="note-body">${l.note}</div>
+  </div>`;
+}
+
 function noteCard(n, withBook = false) {
   const where = [withBook ? html`<a href="#/book/${n.book_id}">${n.book_title}</a>` : "", n.entry_title ? html`<span>${[n.entry_label, n.entry_title].filter(Boolean).join(" ")}</span>` : ""].filter(Boolean);
   return html`<div class="panel note" id="${n.entry_id ? `note-${n.entry_id}` : ""}">
@@ -296,6 +318,7 @@ function continueCard(it) {
       <div class="muted">${it.book.authors.join(", ")}${it.reading.started_on ? ` · since ${it.reading.started_on}` : ""}</div>
       ${it.percent != null ? html`<div class="book-progress">${progressBar(it.percent, 100)}<span class="muted">${it.percent}% read</span></div>` : ""}
       ${it.next ? html`<p class="next">${it.chapter ? html`<span class="muted">${at(it.chapter)}</span><br>` : ""}<strong>Next:</strong> ${at(it.next)}${it.next.page_start ? html` <span class="muted">· p. ${it.next.page_start}</span>` : ""}</p>` : ""}
+      ${it.links?.length ? html`<p class="muted">Connects to other books:</p><div class="notes">${it.links.map((l) => linkCard(l))}</div>` : ""}
       ${it.notes.length ? html`<div class="notes">${it.notes.map((n) => noteCard(n))}</div>
         ${it.note_count > it.notes.length ? html`<p><a href="${link}">All ${it.note_count} notes →</a></p>` : ""}` : html`<p class="muted">No notes yet.</p>`}
     </div>

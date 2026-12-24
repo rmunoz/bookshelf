@@ -15,8 +15,8 @@ Use the `bookshelf` MCP server in write mode (this repository's `.mcp.json`).
 
 Every suggestion must pass all of these:
 
-- **Not already visible**: no relation between the two yet, and not simply two
-  books on the same subject. A shared topic is fine only if the link itself is
+- **Not already visible**: these two chapters are not linked yet, and it is not
+  simply two books on the same subject. A shared topic is fine only if the link itself is
   surprising. "Both cover elliptic curves" fails.
 - **Anchored on both sides**: a chapter or section of each (for a paper with no
   TOC, the paper).
@@ -66,17 +66,20 @@ propose a rejected one again in the session.
 
 ## 5. Save
 
-`relate_books` for each approved one. Kind is usually `companion`;
-`prerequisite`, `follow_up` and `alternative` describe whole books, so use them
-only when that holds beyond the one chapter.
+`relate_books` for each approved one, with `from_entry` and `to_entry` (chapter
+label, title or id; leave one out only for a paper without TOC). That stores a
+chapter link: the book page marks the chapter, and Claude mentions it when the
+user gets there. A pair can have several links; saving the same two chapters
+again rewrites the note.
 
-The note carries the anchors, in this form:
+Kind is usually `companion`; `prerequisite`, `follow_up` and `alternative`
+describe whole books, so use them only when that holds beyond the one chapter.
+
+The `note` says how the two connect, readable from either book, ending with the
+evidence:
 
 ```
-§5.3 ↔ §3: The same continued fraction step finds Shor's period and recovers a small RSA key. (pages read)
+The same continued fraction step finds Shor's period and recovers a small RSA key. (pages read)
 ```
 
-The first § is in the `from` book, the second in the `to` book. Use
-`contents only` when that is the case. A pair holds one note per kind, and
-writing again replaces it: if the pair is already related (`get_book`), keep the
-old text and add a line.
+Use `(contents only)` when that is the case.

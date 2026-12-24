@@ -147,6 +147,11 @@ func (s *Service) Import(ctx context.Context, x Export) (ImportReport, error) {
 			if err := s.Relate(ctx, b.ID, rel.Kind, rel.BookID, rel.Note); err != nil {
 				return r, fmt.Errorf("relation %q %s %s: %w", b.Title, rel.Kind, rel.BookID, err)
 			}
+			for _, l := range rel.Links {
+				if err := saveLink(ctx, s.st.Queries, b.ID, rel.Kind, rel.BookID, l, s.now()); err != nil {
+					return r, fmt.Errorf("chapter link %q %s: %w", b.Title, rel.BookID, err)
+				}
+			}
 		}
 	}
 	return r, nil

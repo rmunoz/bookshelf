@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"slices"
 )
@@ -19,6 +20,8 @@ type ContinueItem struct {
 	// Notes are the latest ones, newest first, out of NoteCount.
 	Notes     []Note `json:"notes"`
 	NoteCount int    `json:"note_count"`
+	// Links are the chapter links of the chapter to read next.
+	Links []BookLink `json:"links,omitempty"`
 }
 
 // ContinueReading lists the books being read, most recently updated first.
@@ -45,6 +48,16 @@ func (s *Service) ContinueReading(ctx context.Context) ([]ContinueItem, error) {
 				return nil, err
 			}
 			c.Next, c.Chapter = nextEntry(b.TOC, m)
+			if ahead := cmp.Or(c.Chapter, c.Next); ahead != nil {
+				links, err := s.BookLinks(ctx, b.ID)
+				if err != nil {
+					return nil, err
+				}
+				// nextEntry returns copies without children.
+				if e, ok := findEntry(b.TOC, ahead.ID); ok {
+					c.Links = LinksUnder(links, e)
+				}
+			}
 		}
 		out[i] = c
 	}

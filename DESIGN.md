@@ -259,6 +259,22 @@ CREATE TABLE book_relations (
 );
 CREATE INDEX book_relations_to_idx ON book_relations(to_book_id);
 
+-- Chapter links (00016): the chapters of a relation that connect, each with its
+-- own note. An empty entry is the whole book or paper. Part of the book
+-- document (`relations[].links`), so export/import keep them.
+CREATE TABLE relation_links (
+    from_book_id TEXT NOT NULL,
+    to_book_id   TEXT NOT NULL,
+    kind         TEXT NOT NULL,
+    from_entry   TEXT NOT NULL DEFAULT '',
+    to_entry     TEXT NOT NULL DEFAULT '',
+    note         TEXT NOT NULL,
+    created_at   DATETIME NOT NULL,
+    PRIMARY KEY (from_book_id, to_book_id, kind, from_entry, to_entry),
+    FOREIGN KEY (from_book_id, to_book_id, kind)
+        REFERENCES book_relations (from_book_id, to_book_id, kind) ON DELETE CASCADE
+);
+
 -- Full-text index. Maintained by the application (see §6), not by triggers:
 -- every catalog write re-indexes the affected book inside the same transaction.
 CREATE VIRTUAL TABLE search_fts USING fts5(
