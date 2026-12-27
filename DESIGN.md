@@ -720,6 +720,8 @@ Tracked as GitHub milestones and issues in `rmunoz/bookshelf`.
   books; search, page index, notes and learning paths cover both.
 - [x] Reading progress: table `progress` (usage) holds done and skipped TOC
   entries, shared by book pages and learning paths; percentage by body pages.
+  Sections titled "Exercises" or "Problems" can be marked but are left out of
+  the percentage and the next section, and never hold a chapter open.
 - [x] Wish list: a catalog entry with a `wish` and no copy (table `wishes`).
   Left out of listings, search, counts and paths until a copy is added; part
   of the book document, so export/import keep it.
@@ -753,8 +755,8 @@ Shared principles:
   - Shown when starting a related chapter, on asking what is pending, and on
     the web Reading page. Learning paths are not changed automatically.
 - [ ] **Review questions**: remember a chapter weeks after reading it.
-  - Offered when all sections of a chapter are done or skipped; the user can
-    decline.
+  - Offered when a chapter is done (exercise sections do not count); the user
+    can decline.
   - 3 to 5 questions, answered by voice or text, built from the user's notes,
     above all the points Claude corrected. Chapters without notes only on
     request.

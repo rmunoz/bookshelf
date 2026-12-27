@@ -64,3 +64,38 @@ func TestProgress(t *testing.T) {
 		t.Fatalf("after path mark: %d done, %+v %v", path.Done, p, err)
 	}
 }
+
+func TestProgressExercisesDoNotBlock(t *testing.T) {
+	ctx := t.Context()
+	s := newService(t)
+	seedTopics(t, s)
+	b := simpleBook("Exercises", "computer-science", "algorithms")
+	b.TOC = []catalog.TOCEntry{
+		{Kind: "chapter", Label: "1", Title: "One", PageStart: 1, PageEnd: 30, Children: []catalog.TOCEntry{
+			{Label: "1.1", Title: "A", PageStart: 1, PageEnd: 10},
+			{Label: "1.2", Title: "B", PageStart: 11, PageEnd: 20},
+			{Title: "Problems", PageStart: 21, PageEnd: 30},
+		}},
+		// A chapter that happens to be called Problems is still reading.
+		{Kind: "chapter", Label: "2", Title: "Problems", PageStart: 31, PageEnd: 60},
+	}
+	id := add(t, s, b)
+	mark := func(entries ...string) catalog.Progress {
+		t.Helper()
+		p, err := s.MarkProgress(ctx, id, catalog.ProgressMark{Entries: entries, State: catalog.ProgressDone})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	mark("1.1")
+	// Chapter 1 and both its sections; its exercises stay pending.
+	if p := mark("1.2"); len(p.Done) != 3 || p.Percent != 50 {
+		t.Fatalf("chapter not complete: %d%% %v", p.Percent, p.Done)
+	}
+	// The exercises can still be marked.
+	// By title, the section comes before the chapter of the same name.
+	if p := mark("Problems"); len(p.Done) != 4 || p.Percent != 50 {
+		t.Fatalf("exercises: %d%% %v", p.Percent, p.Done)
+	}
+}
