@@ -31,6 +31,9 @@ type Progress struct {
 	// that inherit it from a parent or complete through their children.
 	Done    []uuid.UUID `json:"done"`
 	Skipped []uuid.UUID `json:"skipped"`
+	// Ready holds the open follow-ups whose target a change just completed,
+	// to be asked about: nothing closes them by itself.
+	Ready []FollowUp `json:"follow_ups,omitempty"`
 }
 
 // ProgressMark marks parts of a book.
@@ -316,7 +319,8 @@ func (s *Service) MarkProgress(ctx context.Context, bookID uuid.UUID, ch Progres
 		}
 	}
 	p, _, _ := progressOf(b.TOC, m)
-	return p, nil
+	p.Ready, err = s.readyFollowUps(ctx, b, old, m)
+	return p, err
 }
 
 // setMark puts one entry (or the book) in a state. Marks below it are dropped;

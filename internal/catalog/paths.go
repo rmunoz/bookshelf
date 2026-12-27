@@ -62,6 +62,8 @@ type Path struct {
 	Next      *PathItem `json:"next,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// Ready holds the open follow-ups a change just made ready to close.
+	Ready []FollowUp `json:"follow_ups,omitempty"`
 }
 
 // PathStep is one block of a path.
@@ -459,6 +461,7 @@ func (s *Service) MarkPath(ctx context.Context, id uuid.UUID, ch ProgressChange)
 		date = ch.Date
 	}
 	// Reading from a book is recorded on the book, shared by every path.
+	var ready []FollowUp
 	state := ProgressPending
 	if ch.Done {
 		state = ProgressDone
@@ -472,9 +475,11 @@ func (s *Service) MarkPath(ctx context.Context, id uuid.UUID, ch ProgressChange)
 		if it.EntryID != (uuid.UUID{}) {
 			entries = []string{it.EntryID.String()}
 		}
-		if _, err := s.MarkProgress(ctx, it.BookID, ProgressMark{Entries: entries, State: state, Date: ch.Date}); err != nil {
+		got, err := s.MarkProgress(ctx, it.BookID, ProgressMark{Entries: entries, State: state, Date: ch.Date})
+		if err != nil {
 			return Path{}, err
 		}
+		ready = append(ready, got.Ready...)
 	}
 	err = s.st.InTx(ctx, func(tx store.Tx) error {
 		for _, t := range targets {
@@ -490,7 +495,9 @@ func (s *Service) MarkPath(ctx context.Context, id uuid.UUID, ch ProgressChange)
 	if err != nil {
 		return Path{}, err
 	}
-	return s.GetPath(ctx, id)
+	out, err := s.GetPath(ctx, id)
+	out.Ready = ready
+	return out, err
 }
 
 // DeletePath removes a path and its progress.

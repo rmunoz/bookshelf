@@ -76,7 +76,26 @@ When the session's notes are saved or corrected, refresh semantic search with
 not do it, so without this step a note is found by its words but not by its
 meaning. If Ollama is not running, say so; the notes are saved either way.
 
-## 4. Later: synthesis
+## 4. Follow-ups
+
+When the session ends, collect what the user said they wanted to come back to:
+a topic to go deeper into (`deeper`), something they did not understand
+(`question`), or work to do, such as exercises or drawing a mechanism
+(`practice`). Take only what they actually said; your own corrections are not
+follow-ups.
+
+1. Read `follow_ups` for the book first, so nothing is listed twice.
+2. For each candidate, look for what covers it (`search`, `search_pages`,
+   including this book's own chapters and exercise sections). If nothing owned
+   does, say so and offer the wish list.
+3. Show the list, one line each with its pointer, and let the user keep or drop
+   each one. Save the kept ones in one `add_follow_ups` call: `text` in
+   English, `note_id` from the note that says it.
+
+If there is nothing, say nothing. An open question may be answered on the spot;
+close it (`update_follow_up`) only when the user says they are satisfied.
+
+## 5. Later: synthesis
 
 Summaries, slides or chapter digests are derived work: read the notes with
 `get_notes`, quote `body` (the original), and never store the generated

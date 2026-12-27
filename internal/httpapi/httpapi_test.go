@@ -159,6 +159,7 @@ func TestAPI(t *testing.T) {
 	get(t, srv, "/api/books/9783031410253/usage", 200)
 	get(t, srv, "/api/reading", 200)
 	get(t, srv, "/api/notes", 200)
+	get(t, srv, "/api/followups", 200)
 	get(t, srv, "/api/stats", 200)
 	if !strings.Contains(get(t, srv, "/api/config", 200), `"covers":true`) {
 		t.Error("config lacks covers")

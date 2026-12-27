@@ -32,7 +32,9 @@ Saved learning paths (ordered steps through chapters of owned books, with progre
 
 When the user owns a PDF of a book and wants to go into a chapter or section (explain it, work through it, check a definition), call locate_in_pdf and read just those pages of the file with your file reading tool; do not read whole books. To find where a concept is actually discussed inside the PDFs (not just in titles and chapter names), call search_pages: it matches the text of every indexed PDF page and returns the PDF page, printed page and section, ready to read.
 
-get_toc and related_books return links: chapters of this book that connect to a chapter of another, with how, and whether the user has read the other side. When the user starts, is reading or is about to start a chapter that has links, say so in a line or two; offer to open the other pages, or to refresh the idea if they already read it.`
+get_toc and related_books return links: chapters of this book that connect to a chapter of another, with how, and whether the user has read the other side. When the user starts, is reading or is about to start a chapter that has links, say so in a line or two; offer to open the other pages, or to refresh the idea if they already read it.
+
+Follow-ups are what the user said they wanted to come back to (a topic, an open question, practice), each with the owned chapter that covers it. get_toc returns the open ones of a chapter: mention them in a line when the user starts it. follow_ups lists them when the user asks what is pending. mark_progress and mark_path_progress return those whose target was just finished: ask whether each is settled. Add one only after the user has kept it, and close one only when they say so.`
 
 const writeInstructions = `
 
@@ -125,6 +127,20 @@ func New(svc *catalog.Service, o Options) *mcp.Server {
 		Name:        "add_note",
 		Description: "Add a note from the user to a book, optionally attached to a TOC entry (label such as \"3.2\", exact title, or entry id). Keep the user's words and language (text, lang); when it is not English also pass an English rendering (text_en). Only when the user asks.",
 	}, h.addNote)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "add_follow_ups",
+		Description: "Record things the user wants to come back to, taken from their notes or words. Search the library first and set target_book/target_entry to what covers each one, or leave them empty when nothing owned does. Only the ones the user has seen and kept.",
+	}, h.addFollowUps)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "follow_ups",
+		Description: "The user's follow-ups: what they wanted to come back to and what covers it. Open ones by default.",
+		Annotations: readOnly,
+	}, h.followUps)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "update_follow_up",
+		Description: "Close (done or dropped), reopen or repoint a follow-up. Only when the user says so.",
+	}, h.updateFollowUp)
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "learning_paths",
@@ -285,9 +301,23 @@ func (h *handlers) getTOC(ctx context.Context, _ *mcp.CallToolRequest, in tocIn)
 		}
 		links = catalog.LinksUnder(links, full[0])
 	}
+	followUps, err := h.svc.FollowUps(ctx, catalog.FollowUpFilter{Status: catalog.FollowUpOpen, Book: b.ID})
+	if err != nil {
+		return nil, nil, err
+	}
+	if o.EntryID != uuid.Nil() {
+		full, err := h.svc.GetTOC(ctx, b.ID, catalog.TOCOptions{EntryID: o.EntryID})
+		if err != nil {
+			return nil, nil, err
+		}
+		followUps = catalog.FollowUpsUnder(followUps, b.ID, full[0])
+	}
 	out := map[string]any{"book_id": b.ID, "title": b.Title, "toc": toc}
 	if len(links) > 0 {
 		out["links"] = links
+	}
+	if len(followUps) > 0 {
+		out["follow_ups"] = followUps
 	}
 	return result(out)
 }
@@ -566,7 +596,11 @@ func (h *handlers) markPath(ctx context.Context, _ *mcp.CallToolRequest, in mark
 	if err != nil {
 		return nil, nil, err
 	}
-	return result(map[string]any{"title": p.Title, "done": p.Done, "total": p.Total, "next": p.Next})
+	out := map[string]any{"title": p.Title, "done": p.Done, "total": p.Total, "next": p.Next}
+	if len(p.Ready) > 0 {
+		out["follow_ups"] = p.Ready
+	}
+	return result(out)
 }
 
 type markProgressIn struct {
@@ -588,7 +622,11 @@ func (h *handlers) markProgress(ctx context.Context, _ *mcp.CallToolRequest, in 
 	if err != nil {
 		return nil, nil, err
 	}
-	return result(map[string]any{"title": b.Title, "percent": p.Percent})
+	out := map[string]any{"title": b.Title, "percent": p.Percent}
+	if len(p.Ready) > 0 {
+		out["follow_ups"] = p.Ready
+	}
+	return result(out)
 }
 
 type bookProgressIn struct {
@@ -605,6 +643,68 @@ func (h *handlers) bookProgress(ctx context.Context, _ *mcp.CallToolRequest, in 
 		return nil, nil, err
 	}
 	return result(map[string]any{"title": b.Title, "progress": p})
+}
+
+type addFollowUpsIn struct {
+	FollowUps []catalog.FollowUpInput `json:"follow_ups"`
+}
+
+func (h *handlers) addFollowUps(ctx context.Context, _ *mcp.CallToolRequest, in addFollowUpsIn) (*mcp.CallToolResult, any, error) {
+	added, err := h.svc.AddFollowUps(ctx, in.FollowUps)
+	if err != nil {
+		return nil, nil, err
+	}
+	return result(map[string]any{"added": added})
+}
+
+type followUpsIn struct {
+	Book   string `json:"book,omitempty" jsonschema:"only those from or about this book: id, short id or ISBN"`
+	Status string `json:"status,omitempty" jsonschema:"open (default), done, dropped or all"`
+}
+
+func (h *handlers) followUps(ctx context.Context, _ *mcp.CallToolRequest, in followUpsIn) (*mcp.CallToolResult, any, error) {
+	filter := catalog.FollowUpFilter{Status: catalog.FollowUpStatus(in.Status)}
+	switch in.Status {
+	case "":
+		filter.Status = catalog.FollowUpOpen
+	case "all":
+		filter.Status = ""
+	}
+	if in.Book != "" {
+		b, err := h.svc.FindBook(ctx, in.Book)
+		if err != nil {
+			return nil, nil, err
+		}
+		filter.Book = b.ID
+	}
+	items, err := h.svc.FollowUps(ctx, filter)
+	if err != nil {
+		return nil, nil, err
+	}
+	return result(map[string]any{"follow_ups": items, "count": len(items)})
+}
+
+type updateFollowUpIn struct {
+	ID          string `json:"id" jsonschema:"follow-up id (short ids work)"`
+	Status      string `json:"status,omitempty" jsonschema:"done, dropped or open"`
+	Resolution  string `json:"resolution,omitempty" jsonschema:"one line in English on how it was settled"`
+	TargetBook  string `json:"target_book,omitempty" jsonschema:"repoint it to this book or paper; none removes the target"`
+	TargetEntry string `json:"target_entry,omitempty" jsonschema:"chapter or section of target_book"`
+}
+
+func (h *handlers) updateFollowUp(ctx context.Context, _ *mcp.CallToolRequest, in updateFollowUpIn) (*mcp.CallToolResult, any, error) {
+	id, err := h.svc.FindFollowUp(ctx, in.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	f, err := h.svc.UpdateFollowUp(ctx, id, catalog.FollowUpChange{
+		Status: catalog.FollowUpStatus(in.Status), Resolution: in.Resolution,
+		TargetBook: in.TargetBook, TargetEntry: in.TargetEntry,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return result(f)
 }
 
 // --- write tools -----------------------------------------------------------
