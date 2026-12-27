@@ -532,6 +532,7 @@ tree, live full-text search.
 | `bookshelf add` | Interactive form (`huh`). `--isbn <isbn>` pre-fills from Open Library / Google Books. `--json <file\|->` adds a book document. |
 | `bookshelf list` | Table of books with filters: `--area`, `--topic`, `--level`, `--format`, `--needs-review`, `--sort added`, `--limit`. |
 | `bookshelf review` | Books flagged for review with their review notes and empty fields. |
+| `bookshelf followups [book]` | Open follow-ups and what covers them; `done` and `drop` close one. |
 | `bookshelf show <id\|isbn>` | Book detail rendered with glamour; `--toc` to include the TOC. |
 | `bookshelf search <query>` | Full-text (later hybrid) search, grouped by book. |
 | `bookshelf edit <id>` | Opens the book document in `$EDITOR`, validates, saves. |
@@ -588,6 +589,9 @@ Book references accept a full ID, the short ID (last 8 characters) or an ISBN.
 | `mark_path_progress` | usage | `path`, `items`, `undo`, `date` | Progress and next item |
 | `log_reading` | usage | `book`, `status`, `date`, `rating`, `new` | Reading pass |
 | `add_note` | usage | `book`, `text`, optional `entry`, `lang`, `text_en`, `source`, `page` | Note |
+| `add_follow_ups` | usage | `follow_ups`: `book`, `kind`, `text`, optional `entry`, `note_id`, `target_book`, `target_entry` | The added follow-ups |
+| `follow_ups` | read | optional `book`, `status` | What to come back to and what covers it |
+| `update_follow_up` | usage | `id`, `status`, `resolution`, `target_book`, `target_entry` | Follow-up |
 | `lookup_isbn` | write mode | `isbn` | Draft document from Open Library / Google Books |
 | `add_book` | write | `document` | Created id, validation warnings |
 | `update_book` | write | `book`, `changes` (top-level fields to replace) | Result and updated summary |
@@ -644,7 +648,8 @@ by each client, so it needs no service.
 
 - **API** (`internal/httpapi`, stdlib `ServeMux`, GET only): `config`,
   `stats`, `taxonomy`, `books` (filters), `books/{ref}`, `books/{ref}/related`,
-  `books/{ref}/usage`, `reading`, `continue`, `paths`, `paths/{ref}`, `notes`, `search`, `graph`. File paths of
+  `books/{ref}/usage`, `reading`, `continue`, `paths`, `paths/{ref}`, `notes`, `followups`, `search`,
+  `graph`. File paths of
   copies are never returned.
 - **UI** (`web/static`, embedded, vanilla ES modules, no build step):
   - Library (the start page): covers grid with filters by area, topic, level, format and
@@ -660,7 +665,7 @@ by each client, so it needs no service.
     area, with pan/zoom, drag, hover highlight and find.
   - Reading: each book in progress with percentage, the next
     pending entry after the last one done, and its three latest notes; then up
-    next, finished, and notes on other books.
+    next, open follow-ups, finished, and notes on other books.
   - Wish list: books to maybe buy, by priority, filtered by publisher.
   - Papers: the scientific papers.
   - Paths: saved learning paths with progress, and each path's steps with the
@@ -729,7 +734,7 @@ Tracked as GitHub milestones and issues in `rmunoz/bookshelf`.
   `path_steps`, `path_items`; MCP tools, `bookshelf path`, web UI). Like readings and notes
   they are usage data: not part of export/import, but in `backup`.
 
-**Phase 5 — Retention** (planned, not built)
+**Phase 5 — Retention** (follow-ups built, review questions planned)
 
 Two features that bring reading notes back to the user. Follow-ups come first;
 each is its own PR and minor release.
@@ -741,7 +746,8 @@ Shared principles:
 - It takes a few minutes, and ignoring it never builds up a backlog.
 - Like notes and progress, it is usage data: in `backup`, not in export/import.
 
-- [ ] **Follow-ups**: nothing the user said they wanted to come back to is
+- [x] **Follow-ups** (table `follow_ups`; `bookshelf followups`, web Reading
+  page): nothing the user said they wanted to come back to is
   lost.
   - Three kinds: go deeper (a topic), open question, practice (exercises,
     drawing something).

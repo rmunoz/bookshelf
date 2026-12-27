@@ -19,6 +19,13 @@ One record per book, shared by the book page and every learning path.
    two: what it connects to, how, and whether they have read the other side
    (offer a refresher if so). Starting a chapter marks nothing.
 
+5. `mark_progress` and `mark_path_progress` return `follow_ups` whose target
+   was just finished. Ask whether each is settled, and close it
+   (`update_follow_up`) only on a yes. `get_toc` returns the open ones of a
+   chapter: mention them when the user starts it.
+
+Asked what is pending, list `follow_ups`.
+
 Marking a first chapter logs the book as reading. At 100% offer to log it as
 finished (`log_reading`). The percentage is pages covered, not mastery.
 Sections titled "Exercises" or "Problems" count for neither: a chapter is done

@@ -341,3 +341,4 @@ header nav a, nav a[data-nav] { white-space: nowrap; }
 .link-mark.inside { opacity: .5; cursor: inherit; }
 .note-head .badge, .note-head > .muted { white-space: nowrap; }
 .toc .read-mark { color: var(--accent); font-weight: 700; }
+.follow-up { margin-top: .6rem; }

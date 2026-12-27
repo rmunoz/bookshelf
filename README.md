@@ -35,6 +35,8 @@ locally. See [DESIGN.md](DESIGN.md) for the design.
 - **Reading progress.** Mark chapters and sections as done or skipped and see
   how far you are in each book; learning paths share the same record. Exercise
   sections ("Exercises", "Problems") never hold a chapter open.
+- **Follow-ups.** What you said in your notes you wanted to come back to, with
+  the chapter you own that covers it; Claude asks about it when you get there.
 - **Scientific papers.** Listed apart from books, but searched, indexed,
   annotated and placed in learning paths like them.
 - **Wish list.** Books you may buy, by priority, kept out of your library until
@@ -92,6 +94,7 @@ bookshelf notes add 258b4b1d --entry 4.11 --lang es --source voice --page 212 \
   --en "The Giry monad surprised me." "La mónada de Giry me sorprendió."
 bookshelf progress 258b4b1d 3 4.1   # mark a chapter and a section as done
 bookshelf progress 258b4b1d      # how far you are
+bookshelf followups              # what you wanted to come back to (done, drop)
 bookshelf path                   # saved learning paths (show, done, undone)
 bookshelf papers                 # the scientific papers
 bookshelf wishlist               # books you may buy (bought <book> when you do)
@@ -266,9 +269,9 @@ claude mcp add --scope user bookshelf -- bookshelf mcp
 
 Read tools: `search`, `get_book`, `get_toc`, `browse`, `list_taxonomy`,
 `related_books`, `locate_in_pdf`, `search_pages`, `scan_library`, `reading_log`,
-`get_notes`, `learning_paths`, `book_progress`, `review_queue`. Usage tools `log_reading`,
-`add_note`, `save_learning_path`, `mark_progress` and `mark_path_progress`
-record what you read, think and plan, only when you ask.
+`get_notes`, `learning_paths`, `book_progress`, `review_queue`, `follow_ups`. Usage tools
+`log_reading`, `add_note`, `add_follow_ups`, `update_follow_up`,
+`save_learning_path`, `mark_progress` and `mark_path_progress` record what you read, think and plan, only when you ask.
 Write tools — `lookup_isbn`, `add_book`, `update_book`, `manage_topics`,
 `relate_books` — need `bookshelf mcp --write`, which this repository's
 `.mcp.json` enables.

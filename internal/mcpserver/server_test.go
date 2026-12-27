@@ -209,3 +209,34 @@ func TestUsageToolsInReadOnlyMode(t *testing.T) {
 		}
 	}
 }
+
+func TestFollowUpTools(t *testing.T) {
+	cs := connect(t, true)
+	var added catalog.SaveResult
+	call(t, cs, "add_book", map[string]any{"document": map[string]any{
+		"title": "Ciphers", "area": "computer-science",
+		"toc": []any{map[string]any{"kind": "chapter", "label": "1", "title": "One"}},
+	}}, &added)
+	var made struct {
+		Added []catalog.FollowUp `json:"added"`
+	}
+	call(t, cs, "add_follow_ups", map[string]any{"follow_ups": []any{map[string]any{
+		"book": added.ID.String(), "kind": "deeper", "text": "More on one", "target_book": added.ID.String(), "target_entry": "1",
+	}}}, &made)
+	var toc, marked struct {
+		FollowUps []catalog.FollowUp `json:"follow_ups"`
+	}
+	call(t, cs, "get_toc", map[string]any{"book": added.ID.String()}, &toc)
+	call(t, cs, "mark_progress", map[string]any{"book": added.ID.String(), "entries": []string{"1"}}, &marked)
+	if len(made.Added) != 1 || len(toc.FollowUps) != 1 || len(marked.FollowUps) != 1 {
+		t.Fatalf("added %d, toc %d, ready %d", len(made.Added), len(toc.FollowUps), len(marked.FollowUps))
+	}
+	call(t, cs, "update_follow_up", map[string]any{"id": made.Added[0].ID.String(), "status": "done"}, nil)
+	var left struct {
+		Count int `json:"count"`
+	}
+	call(t, cs, "follow_ups", map[string]any{}, &left)
+	if left.Count != 0 {
+		t.Fatalf("still open: %d", left.Count)
+	}
+}

@@ -331,8 +331,19 @@ function continueCard(it) {
   </article>`;
 }
 
+// followUpList shows what is left to come back to, grouped by the book it came from.
+function followUpList(items) {
+  const at = (e) => (e ? [e.label, e.title].filter(Boolean).join(" ") : "");
+  const books = Map.groupBy(items, (f) => f.book_id);
+  return html`<div class="notes">${[...books.values()].map((group) => html`<div class="panel note">
+    <div class="note-head"><span class="where"><a href="#/book/${group[0].book_id}">${group[0].book_title}</a></span></div>
+    ${group.map((f) => html`<div class="follow-up">${f.text} <span class="badge">${f.kind}</span><br>
+      <span class="muted">${f.entry ? `From ${at(f.entry)} · ` : ""}${f.target ? html`→ <a href="#/book/${f.target.book_id}">${f.target.title}</a>${f.target.entry ? ` › ${at(f.target.entry)}` : ""}${f.target.wished ? " (wish list)" : ""}` : "Nothing you own covers it"}</span></div>`)}
+  </div>`)}</div>`;
+}
+
 async function readingView() {
-  const [{ books }, { log }, { notes }] = await Promise.all([api("continue"), api("reading"), api("notes?limit=20")]);
+  const [{ books }, { log }, { notes }, { follow_ups: followUps }] = await Promise.all([api("continue"), api("reading"), api("notes?limit=20"), api("followups")]);
   // The books in progress already show their notes.
   const current = new Set(books.map((it) => it.book.id));
   const others = notes.filter((n) => !current.has(n.book_id));
@@ -344,6 +355,7 @@ async function readingView() {
   };
   show(html`<div class="page-head"><h1>Continue reading</h1></div>
     <section class="col">${books.length ? html`<div class="continue-list">${books.map(continueCard)}</div>` : html`<p class="muted">Nothing in progress. Log a book with: bookshelf read <book></p>`}</section>
+    ${followUps.length ? html`<section class="col"><h2>Open follow-ups <span class="muted">${followUps.length}</span></h2>${followUpList(followUps)}</section>` : ""}
     ${col("want", "Up next", "Nothing queued: bookshelf read <book> want")}
     ${col("finished", "Finished", "Nothing finished yet.")}
     ${log.some((it) => ["abandoned", "reference"].includes(it.reading.status)) ? html`${col("reference", "For reference", "")}${col("abandoned", "Set aside", "")}` : ""}

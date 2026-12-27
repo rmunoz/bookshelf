@@ -59,6 +59,7 @@ func Handler(svc *catalog.Service, o Options) http.Handler {
 	mux.HandleFunc("GET /api/paths", h.paths)
 	mux.HandleFunc("GET /api/paths/{ref}", h.path)
 	mux.HandleFunc("GET /api/notes", h.recentNotes)
+	mux.HandleFunc("GET /api/followups", h.followUps)
 	mux.HandleFunc("GET /api/search", h.search)
 	mux.HandleFunc("GET /api/search/pages", h.searchPages)
 	mux.HandleFunc("GET /api/books/{ref}/pdf", h.pdf)
@@ -299,6 +300,15 @@ func (h *handler) recentNotes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.reply(w, map[string]any{"notes": nonNil(notes)})
+}
+
+func (h *handler) followUps(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.FollowUps(r.Context(), catalog.FollowUpFilter{Status: catalog.FollowUpOpen})
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, map[string]any{"follow_ups": items})
 }
 
 func (h *handler) search(w http.ResponseWriter, r *http.Request) {

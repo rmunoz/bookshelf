@@ -96,6 +96,21 @@ type Embedding struct {
 	NoteID      dbtype.NullUUID
 }
 
+type FollowUp struct {
+	ID            dbtype.UUID
+	BookID        dbtype.UUID
+	TocEntryID    dbtype.NullUUID
+	NoteID        dbtype.NullUUID
+	Kind          string
+	Body          string
+	TargetBookID  dbtype.NullUUID
+	TargetEntryID dbtype.NullUUID
+	Status        string
+	Resolution    sql.NullString
+	CreatedAt     time.Time
+	ClosedOn      sql.NullString
+}
+
 type LearningPath struct {
 	ID        dbtype.UUID
 	Title     string
