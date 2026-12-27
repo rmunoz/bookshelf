@@ -25,7 +25,7 @@ const (
 type Progress struct {
 	// Percent of the pages of the body (chapters, without front matter,
 	// appendices and back matter) that are done, leaving skipped ones out.
-	// Entries without pages count one each.
+	// Exercise sections do not count. Entries without pages count one each.
 	Percent int `json:"percent"`
 	// Done and Skipped hold every TOC entry in that state, including those
 	// that inherit it from a parent or complete through their children.
@@ -65,8 +65,20 @@ func (s *Service) marks(ctx context.Context, book uuid.UUID) (marks, error) {
 	return m, nil
 }
 
+// isBody reports whether an entry is part of the reading: it counts towards
+// progress and can be suggested next.
 func isBody(e TOCEntry) bool {
-	return e.Kind != "front" && e.Kind != "back" && e.Kind != "appendix"
+	return e.Kind != "front" && e.Kind != "back" && e.Kind != "appendix" && !isExercises(e)
+}
+
+// isExercises reports whether an entry is the exercise set of a chapter, which
+// can be marked but never holds the chapter open.
+func isExercises(e TOCEntry) bool {
+	if e.Kind != "section" && e.Kind != "" {
+		return false
+	}
+	title := strings.TrimSpace(e.Title)
+	return strings.EqualFold(title, "exercises") || strings.EqualFold(title, "problems")
 }
 
 // tally is the outcome of one entry and everything under it.

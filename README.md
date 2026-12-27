@@ -33,7 +33,8 @@ locally. See [DESIGN.md](DESIGN.md) for the design.
   prerequisites, aware of what you have already read, with the gaps no owned
   book covers called out. Saved paths keep your progress.
 - **Reading progress.** Mark chapters and sections as done or skipped and see
-  how far you are in each book; learning paths share the same record.
+  how far you are in each book; learning paths share the same record. Exercise
+  sections ("Exercises", "Problems") never hold a chapter open.
 - **Scientific papers.** Listed apart from books, but searched, indexed,
   annotated and placed in learning paths like them.
 - **Wish list.** Books you may buy, by priority, kept out of your library until

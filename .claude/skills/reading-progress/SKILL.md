@@ -21,3 +21,5 @@ One record per book, shared by the book page and every learning path.
 
 Marking a first chapter logs the book as reading. At 100% offer to log it as
 finished (`log_reading`). The percentage is pages covered, not mastery.
+Sections titled "Exercises" or "Problems" count for neither: a chapter is done
+without them, though they can still be marked.
