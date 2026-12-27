@@ -727,6 +727,52 @@ Tracked as GitHub milestones and issues in `rmunoz/bookshelf`.
   `path_steps`, `path_items`; MCP tools, `bookshelf path`, web UI). Like readings and notes
   they are usage data: not part of export/import, but in `backup`.
 
+**Phase 5 — Retention** (planned, not built)
+
+Two features that bring reading notes back to the user. Follow-ups come first;
+each is its own PR and minor release.
+
+Shared principles:
+
+- Claude proposes, the user confirms.
+- Everything happens in a Claude session; the web UI only shows it.
+- It takes a few minutes, and ignoring it never builds up a backlog.
+- Like notes and progress, it is usage data: in `backup`, not in export/import.
+
+- [ ] **Follow-ups**: nothing the user said they wanted to come back to is
+  lost.
+  - Three kinds: go deeper (a topic), open question, practice (exercises,
+    drawing something).
+  - Capture: at the end of a notes session Claude lists the candidates and the
+    user keeps or drops each one. Existing notes get a one-off pass.
+  - Each points to an owned chapter or paper that covers it, or says nothing
+    owned does, offering the wish list.
+  - Closed as done or dropped. Finishing the pointed chapter makes Claude ask,
+    never close it silently. An open question may be answered on the spot and
+    closes only when the user is satisfied.
+  - Shown when starting a related chapter, on asking what is pending, and on
+    the web Reading page. Learning paths are not changed automatically.
+- [ ] **Review questions**: remember a chapter weeks after reading it.
+  - Offered when all sections of a chapter are done or skipped; the user can
+    decline.
+  - 3 to 5 questions, answered by voice or text, built from the user's notes,
+    above all the points Claude corrected. Chapters without notes only on
+    request.
+  - Immediate feedback, with the section or page to reread.
+  - First review about a week after finishing, then about one and three
+    months; a poor answer brings the next one sooner.
+  - Stored: the questions, the dates and the outcome (good, partial, missed).
+    Answers are discarded.
+  - Overdue reviews do not pile up: one chapter at a time, oldest first. No
+    notifications: a due review is mentioned when a reading session starts and
+    shown on the web Reading page.
+
+Out of scope: flashcard export, scores or streaks, notifications, answering in
+the web UI.
+
+Success after a month: some follow-ups closed and most offered reviews
+answered. If reviews keep being declined, make them shorter or rarer.
+
 ---
 
 ## 13. Open questions
