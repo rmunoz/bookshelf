@@ -9,6 +9,49 @@ link.
 Go CLI/TUI, web UI and MCP server over one SQLite file. Everything runs
 locally. See [DESIGN.md](DESIGN.md) for the design.
 
+![A tour of the bookshelf web UI](docs/screenshots/tour.gif)
+
+<details>
+<summary>Screenshots one by one</summary>
+
+**The library, filtered by area and topic**
+
+![The library, filtered by area and topic](docs/screenshots/library.png)
+
+**Continue reading, with a quiz due**
+
+![Continue reading, with a quiz due](docs/screenshots/reading.png)
+
+**A book: contents, progress and links to other books**
+
+![A book: contents, progress and links to other books](docs/screenshots/book.png)
+
+**Past quizzes: questions, answers and feedback**
+
+![Past quizzes: questions, answers and feedback](docs/screenshots/quiz.png)
+
+**A learning path through owned books**
+
+![A learning path through owned books](docs/screenshots/path.png)
+
+**The library as a graph**
+
+![The library as a graph](docs/screenshots/graph.png)
+
+**Search in chapters and in the text of PDFs**
+
+![Search in chapters and in the text of PDFs](docs/screenshots/search.png)
+
+**A search hit opened in the PDF**
+
+![A search hit opened in the PDF](docs/screenshots/pdf.png)
+
+The library is a demo with made-up reading data; the PDF is NIST's
+[FIPS 203](https://doi.org/10.6028/NIST.FIPS.203), in the public domain.
+`scripts/demo/screenshots.sh` rebuilds these images.
+
+</details>
+
 ## What it does
 
 - **Catalog with real tables of contents.** Books (one per edition) with

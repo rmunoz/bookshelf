@@ -355,7 +355,7 @@ function dueCard(r) {
 // quizHistory lists the quizzes on one chapter, each folded.
 function quizHistory(r) {
   return html`<div class="panel note">
-    <div class="note-head"><span class="where">${r.entry ? entryName(r.entry) : "Whole book"}</span><span class="muted">${r.due ? `next ${fmtDay(r.due)}` : "no more quizzes"}</span></div>
+    <div class="note-head"><span class="where">${r.entry ? entryName(r.entry) : "Whole book"}</span><span class="muted">${r.is_due ? `due since ${fmtDay(r.due)}` : r.due ? `next ${fmtDay(r.due)}` : "no more quizzes"}</span></div>
     ${r.sessions.map((q) => html`<details class="quiz">
       <summary>${fmtDay(q.on)} <span class="badge outcome-${q.outcome}">${q.outcome}</span></summary>
       ${q.answers.map((a, i) => html`<div class="answer">
