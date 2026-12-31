@@ -133,6 +133,15 @@ func run(ctx context.Context, path string) error {
 				{Label: "3.3", Title: "Column-Oriented Storage", PageStart: 83, PageEnd: 90},
 			}
 		}
+		if d.title == "Concrete Mathematics" || d.title == "Database System Concepts" {
+			for i := range b.TOC {
+				for n := range 7 {
+					b.TOC[i].Children = append(b.TOC[i].Children, catalog.TOCEntry{
+						Label: fmt.Sprintf("%d.%d", i+1, n+1), Title: fmt.Sprintf("Section %d", n+1), PageStart: b.TOC[i].PageStart + 4*n,
+					})
+				}
+			}
+		}
 		if err := add(b); err != nil {
 			return fmt.Errorf("%s: %w", d.title, err)
 		}
@@ -211,6 +220,48 @@ func run(ctx context.Context, path string) error {
 	for title, done := range map[string][]string{"Designing Data-Intensive Applications": {"1", "2", "3"}, "Linear Algebra Done Right": {"1", "2"}} {
 		if _, err := s.MarkProgress(ctx, ids[title], catalog.ProgressMark{Entries: done, State: catalog.ProgressDone, Date: day(-9)}); err != nil {
 			return err
+		}
+	}
+	// A year of finished books and chapters, for the activity grid: busier
+	// towards today.
+	for i, title := range []string{"Calculus", "Visual Group Theory", "Structure and Interpretation of Computer Programs", "Crafting Interpreters", "A First Course in Probability", "The Pragmatic Programmer", "Computer Networking: A Top-Down Approach"} {
+		b, err := s.GetBook(ctx, ids[title])
+		if err != nil {
+			return err
+		}
+		start := -350 + i*45
+		if _, err := s.SetReading(ctx, b.ID, catalog.ReadingChange{Status: catalog.ReadingFinished, Date: day(min(start+60, -3)), Rating: 4}); err != nil {
+			return err
+		}
+		n := 0
+		for c := range b.TOC {
+			// A chapter every few days.
+			{
+				n += 2 + (c*5+i)%6
+				if _, err := s.MarkProgress(ctx, b.ID, catalog.ProgressMark{Entries: []string{b.TOC[c].ID.String()}, State: catalog.ProgressDone, Date: day(min(start+n, -3))}); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	// Shorter sittings spread over the year, section by section.
+	for i, title := range []string{"Concrete Mathematics", "Database System Concepts"} {
+		b, err := s.GetBook(ctx, ids[title])
+		if err != nil {
+			return err
+		}
+		var sections []string
+		for _, c := range b.TOC {
+			for _, e := range c.Children {
+				sections = append(sections, e.ID.String())
+			}
+		}
+		for n, id := range sections[:len(sections)*2/3] {
+			// Gaps of one to seven days, ending a few days ago.
+			offset := -(len(sections)*2/3-n)*(4+i) - (n*n*7+i)%5 - 2
+			if _, err := s.MarkProgress(ctx, b.ID, catalog.ProgressMark{Entries: []string{id}, State: catalog.ProgressDone, Date: day(offset)}); err != nil {
+				return err
+			}
 		}
 	}
 	var last catalog.Note

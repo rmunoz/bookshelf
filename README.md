@@ -18,9 +18,9 @@ locally. See [DESIGN.md](DESIGN.md) for the design.
 
 ![The library, filtered by area and topic](docs/screenshots/library.png)
 
-**Continue reading, with a quiz due**
+**A year of activity and a quiz due**
 
-![Continue reading, with a quiz due](docs/screenshots/reading.png)
+![A year of activity and a quiz due](docs/screenshots/reading.png)
 
 **A book: contents, progress and links to other books**
 
@@ -83,6 +83,8 @@ The library is a demo with made-up reading data; the PDF is NIST's
 - **Review questions.** A week after you finish a chapter, and then about one
   and three months later, say "quiz me": a few questions built from your notes,
   with feedback. Your answers and the feedback are kept to look back at.
+- **Activity grid.** A year of days on the Reading page, shaded by what you
+  finished, wrote and answered.
 - **Scientific papers.** Listed apart from books, but searched, indexed,
   annotated and placed in learning paths like them.
 - **Wish list.** Books you may buy, by priority, kept out of your library until
@@ -167,7 +169,8 @@ Books are referenced by full ID, short ID (last 8 characters) or ISBN. Run
 It opens on the library, with covers and filters (area, topic, level,
 format). The **Reading** page has each book in progress with how far you got,
 the next section and your latest notes, followed by the rest of the reading
-log, with the oldest quiz that is due on top. There is also a page per
+log. On top are the activity of the last year and the oldest quiz that is due.
+There is also a page per
 book (a graph of its connections, TOC, chapter links, related books and your
 foldable notes and past quizzes), search, the
 whole library as a graph of books joined by their topics or by topic
