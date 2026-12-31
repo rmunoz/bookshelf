@@ -37,8 +37,9 @@ user before writing to the catalog.
 The user dictates or types reflections while reading, in Spanish or English.
 Use the `reading-notes` skill: keep their words and language in the note
 (`add_note` `text`, `lang`), add an English rendering in `text_en` when it is
-not English, and never translate or summarize the original. Notes are the one
-place where non-English text belongs in the database.
+not English, and never translate or summarize the original. Notes and quiz
+answers are the only places where non-English text belongs in the database.
+Review questions use the `quiz` skill.
 
 ## Digital books (PDFs)
 

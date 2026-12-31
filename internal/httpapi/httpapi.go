@@ -60,6 +60,7 @@ func Handler(svc *catalog.Service, o Options) http.Handler {
 	mux.HandleFunc("GET /api/paths/{ref}", h.path)
 	mux.HandleFunc("GET /api/notes", h.recentNotes)
 	mux.HandleFunc("GET /api/followups", h.followUps)
+	mux.HandleFunc("GET /api/reviews", h.reviews)
 	mux.HandleFunc("GET /api/search", h.search)
 	mux.HandleFunc("GET /api/search/pages", h.searchPages)
 	mux.HandleFunc("GET /api/books/{ref}/pdf", h.pdf)
@@ -240,7 +241,12 @@ func (h *handler) usage(w http.ResponseWriter, r *http.Request) {
 		h.failFor(w, r, err)
 		return
 	}
-	h.reply(w, map[string]any{"readings": nonNil(readings), "notes": nonNil(notes), "progress": progress})
+	reviews, err := h.svc.Reviews(r.Context(), catalog.ReviewFilter{Book: b.ID, History: true})
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, map[string]any{"readings": nonNil(readings), "notes": nonNil(notes), "progress": progress, "reviews": reviews})
 }
 
 func (h *handler) reviewQueue(w http.ResponseWriter, r *http.Request) {
@@ -309,6 +315,17 @@ func (h *handler) followUps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.reply(w, map[string]any{"follow_ups": items})
+}
+
+// reviews returns the reviews that are due, oldest first. Questions and
+// answers stay out: they are in a book's usage.
+func (h *handler) reviews(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.Reviews(r.Context(), catalog.ReviewFilter{Due: true})
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, map[string]any{"reviews": items})
 }
 
 func (h *handler) search(w http.ResponseWriter, r *http.Request) {

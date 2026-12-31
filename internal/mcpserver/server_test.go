@@ -240,3 +240,32 @@ func TestFollowUpTools(t *testing.T) {
 		t.Fatalf("still open: %d", left.Count)
 	}
 }
+
+func TestQuizTools(t *testing.T) {
+	cs := connect(t, true)
+	var added catalog.SaveResult
+	call(t, cs, "add_book", map[string]any{"document": map[string]any{
+		"title": "Ciphers", "area": "computer-science",
+		"toc": []any{map[string]any{"kind": "chapter", "label": "1", "title": "One"}},
+	}}, &added)
+	book := added.ID.String()
+	call(t, cs, "schedule_quiz", map[string]any{"book": book, "entry": "1", "due": "2020-01-01"}, nil)
+
+	var got struct {
+		Quizzes []catalog.Review `json:"quizzes"`
+	}
+	call(t, cs, "quizzes", map[string]any{"due": true}, &got)
+	if len(got.Quizzes) != 1 || !got.Quizzes[0].IsDue {
+		t.Fatalf("due = %+v", got.Quizzes)
+	}
+	var done struct {
+		NextDue string `json:"next_due"`
+	}
+	call(t, cs, "record_quiz", map[string]any{"book": book, "entry": "1", "answers": []any{map[string]any{
+		"question": "Why?", "answer": "No sé", "lang": "es", "outcome": "missed", "feedback": "Because.",
+	}}}, &done)
+	call(t, cs, "quizzes", map[string]any{"book": book, "entry": "1"}, &got)
+	if done.NextDue == "" || len(got.Quizzes) != 1 || len(got.Quizzes[0].Sessions) != 1 {
+		t.Fatalf("next %q, history %+v", done.NextDue, got.Quizzes)
+	}
+}

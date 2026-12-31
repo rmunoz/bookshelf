@@ -4,7 +4,9 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"uuid"
 
@@ -34,7 +36,9 @@ When the user owns a PDF of a book and wants to go into a chapter or section (ex
 
 get_toc and related_books return links: chapters of this book that connect to a chapter of another, with how, and whether the user has read the other side. When the user starts, is reading or is about to start a chapter that has links, say so in a line or two; offer to open the other pages, or to refresh the idea if they already read it.
 
-Follow-ups are what the user said they wanted to come back to (a topic, an open question, practice), each with the owned chapter that covers it. get_toc returns the open ones of a chapter: mention them in a line when the user starts it. follow_ups lists them when the user asks what is pending. mark_progress and mark_path_progress return those whose target was just finished: ask whether each is settled. Add one only after the user has kept it, and close one only when they say so.`
+Follow-ups are what the user said they wanted to come back to (a topic, an open question, practice), each with the owned chapter that covers it. get_toc returns the open ones of a chapter: mention them in a line when the user starts it. follow_ups lists them when the user asks what is pending. mark_progress and mark_path_progress return those whose target was just finished: ask whether each is settled. Add one only after the user has kept it, and close one only when they say so.
+
+Reviews bring a chapter back some time after it was read. When the user finishes a chapter (exercise sections do not count), offer to schedule one and accept a no. When a reading session starts, call quizzes with due=true and mention the oldest one, only that one. To quiz: read the chapter's notes and its past quizzes (quizzes with book and entry), ask 3 to 5 questions one at a time, above all on points you corrected or they missed, give feedback after each with the section to reread, and at the end store all of them with record_quiz. A chapter without notes is reviewed only on request.`
 
 const writeInstructions = `
 
@@ -141,6 +145,20 @@ func New(svc *catalog.Service, o Options) *mcp.Server {
 		Name:        "update_follow_up",
 		Description: "Close (done or dropped), reopen or repoint a follow-up. Only when the user says so.",
 	}, h.updateFollowUp)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "quizzes",
+		Description: "Chapters to be quizzed on again (review questions), oldest due first, with the next date and how the last quiz went. With book and entry it also returns every past quiz with the questions, the user's answers and the feedback; do not show those to the user before asking a new quiz.",
+		Annotations: readOnly,
+	}, h.reviews)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "schedule_quiz",
+		Description: "Schedule a quiz on a chapter (default in a week), move it to another date, or drop it. Only when the user says so.",
+	}, h.scheduleReview)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "record_quiz",
+		Description: "Store a finished quiz: every question, the user's answer in their words and language, the outcome and the feedback given. Plans the next quiz and returns its date.",
+	}, h.recordReview)
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "learning_paths",
@@ -705,6 +723,79 @@ func (h *handlers) updateFollowUp(ctx context.Context, _ *mcp.CallToolRequest, i
 		return nil, nil, err
 	}
 	return result(f)
+}
+
+type reviewsIn struct {
+	Book  string `json:"book,omitempty" jsonschema:"only this book: id, short id or ISBN"`
+	Entry string `json:"entry,omitempty" jsonschema:"with book: only this chapter, with its past quizzes"`
+	Due   bool   `json:"due,omitempty" jsonschema:"only those due today or earlier"`
+}
+
+func (h *handlers) reviews(ctx context.Context, _ *mcp.CallToolRequest, in reviewsIn) (*mcp.CallToolResult, any, error) {
+	filter := catalog.ReviewFilter{Due: in.Due, History: in.Book != "" && in.Entry != ""}
+	if in.Book != "" {
+		b, err := h.svc.FindBook(ctx, in.Book)
+		if err != nil {
+			return nil, nil, err
+		}
+		filter.Book = b.ID
+	}
+	items, err := h.svc.Reviews(ctx, filter)
+	if err != nil {
+		return nil, nil, err
+	}
+	if in.Entry != "" {
+		if in.Book == "" {
+			return nil, nil, errors.New("entry needs a book")
+		}
+		toc, err := h.svc.GetTOC(ctx, filter.Book, catalog.TOCOptions{})
+		if err != nil {
+			return nil, nil, err
+		}
+		e, ok := catalog.ResolveEntry(toc, in.Entry)
+		if !ok {
+			return nil, nil, fmt.Errorf("no TOC entry %q: %w", in.Entry, catalog.ErrNotFound)
+		}
+		items = slices.DeleteFunc(items, func(r catalog.Review) bool { return r.Entry == nil || r.Entry.ID != e.ID })
+	}
+	return result(map[string]any{"quizzes": items, "count": len(items)})
+}
+
+type scheduleReviewIn struct {
+	Book  string `json:"book" jsonschema:"book or paper: id, short id or ISBN"`
+	Entry string `json:"entry,omitempty" jsonschema:"chapter or section: entry id, label or exact title; empty for all of it"`
+	Due   string `json:"due,omitempty" jsonschema:"YYYY-MM-DD; default a week from today"`
+	Drop  bool   `json:"drop,omitempty" jsonschema:"stop reviewing it; past quizzes are kept"`
+}
+
+func (h *handlers) scheduleReview(ctx context.Context, _ *mcp.CallToolRequest, in scheduleReviewIn) (*mcp.CallToolResult, any, error) {
+	var r catalog.Review
+	var err error
+	if in.Drop {
+		r, err = h.svc.DropReview(ctx, in.Book, in.Entry)
+	} else {
+		r, err = h.svc.ScheduleReview(ctx, in.Book, in.Entry, in.Due)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	r.Sessions = nil
+	return result(r)
+}
+
+type recordReviewIn struct {
+	Book    string                `json:"book" jsonschema:"book or paper: id, short id or ISBN"`
+	Entry   string                `json:"entry,omitempty" jsonschema:"chapter or section reviewed: entry id, label or exact title"`
+	Date    string                `json:"date,omitempty" jsonschema:"YYYY-MM-DD; default today"`
+	Answers []catalog.AnswerInput `json:"answers"`
+}
+
+func (h *handlers) recordReview(ctx context.Context, _ *mcp.CallToolRequest, in recordReviewIn) (*mcp.CallToolResult, any, error) {
+	r, err := h.svc.RecordReview(ctx, in.Book, in.Entry, in.Date, in.Answers)
+	if err != nil {
+		return nil, nil, err
+	}
+	return result(map[string]any{"title": r.BookTitle, "next_due": r.Due, "result": r.Last})
 }
 
 // --- write tools -----------------------------------------------------------

@@ -342,3 +342,16 @@ header nav a, nav a[data-nav] { white-space: nowrap; }
 .note-head .badge, .note-head > .muted { white-space: nowrap; }
 .toc .read-mark { color: var(--accent); font-weight: 700; }
 .follow-up { margin-top: .6rem; }
+
+/* Review questions */
+.due-card { max-width: 900px; padding: 14px 18px; border-left: 3px solid var(--accent); }
+.due-card p { margin: 8px 0 0; }
+.quiz-tag { margin-left: 8px; white-space: nowrap; }
+.quiz-tag.due { color: var(--accent); border-color: currentColor; }
+.quiz { margin-top: .6rem; }
+.quiz > summary { cursor: pointer; }
+.answer { margin: .8rem 0 0; }
+.answer .note-body { margin: 4px 0; }
+.badge.outcome-good { color: var(--rel-companion); border-color: currentColor; }
+.badge.outcome-partial { color: var(--rel-prerequisite); border-color: currentColor; }
+.badge.outcome-missed { color: var(--area-fiction); border-color: currentColor; }
