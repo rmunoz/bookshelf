@@ -395,8 +395,56 @@ function followUpList(items) {
   </div>`)}</div>`;
 }
 
+// A day as the server writes it, in local time.
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+// describeDay says what was done on one day of the activity grid.
+function describeDay(day) {
+  if (!day) return "nothing recorded";
+  const books = (day.books || []).map((b) => {
+    const parts = [b.whole ? "finished" : "", b.chapters ? plural(b.chapters, "chapter") : "", b.sections ? plural(b.sections, "section") : "",
+      b.notes ? plural(b.notes, "note") : "", b.quizzes ? (b.quizzes === 1 ? "1 quiz" : `${b.quizzes} quizzes`) : ""].filter(Boolean);
+    return `${b.title}: ${parts.join(", ")}${b.paths ? ` (path: ${b.paths.join(", ")})` : ""}`;
+  });
+  return [...books, ...(day.tasks || []).map((t) => `${t.task} (path: ${t.path})`)].join(" · ");
+}
+
+// activityGrid draws the last year, a column per week and today in the last one.
+function activityGrid(days) {
+  const byDate = new Map(days.map((d) => [d.date, d]));
+  const today = new Date();
+  today.setHours(12, 0, 0, 0); // noon: clock changes never skip a day
+  const start = new Date(today);
+  start.setDate(start.getDate() - today.getDay() - 52 * 7);
+  const level = (n) => (n >= 6 ? 4 : n >= 4 ? 3 : n >= 2 ? 2 : n ? 1 : 0);
+  const cells = [];
+  const months = [];
+  let month = -1;
+  let total = 0;
+  for (const d = new Date(start), i = { n: 0 }; d <= today; d.setDate(d.getDate() + 1), i.n++) {
+    const week = Math.floor(i.n / 7);
+    const info = byDate.get(isoDay(d));
+    if (info) total++;
+    // Name a month over its first full column, leaving room for the word.
+    if (d.getDay() === 0 && d.getMonth() !== month) {
+      month = d.getMonth();
+      if (months.length && week - months.at(-1).week < 3) months.pop();
+      if (week < 51) months.push({ week, name: d.toLocaleDateString(undefined, { month: "short" }) });
+    }
+    const text = `${d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}: ${describeDay(info)}`;
+    cells.push(html`<rect class="l${level(info?.count || 0)}" x="${week * 12}" y="${16 + d.getDay() * 12}" width="10" height="10" rx="2" data-text="${text}"><title>${text}</title></rect>`);
+  }
+  return html`<div class="panel activity">
+    <div class="note-head"><span class="where">Last 12 months</span></div>
+    <div class="activity-scroll"><svg viewBox="0 0 634 100" role="img" aria-label="Activity in the last 12 months: something done on ${plural(total, "day")}">
+      ${months.map((m) => html`<text x="${m.week * 12}" y="10">${m.name}</text>`)}${cells}</svg></div>
+    <div class="activity-foot"><span id="activity-day" class="muted">Point at a day to see what you did</span>
+      <span class="muted activity-key">Less ${[0, 1, 2, 3, 4].map((l) => html`<i class="l${l}"></i>`)} More</span></div>
+  </div>`;
+}
+
 async function readingView() {
-  const [{ books }, { log }, { notes }, { follow_ups: followUps }, { reviews: due }] = await Promise.all([api("continue"), api("reading"), api("notes?limit=20"), api("followups"), api("reviews")]);
+  const [{ books }, { log }, { notes }, { follow_ups: followUps }, { reviews: due }, { days }] = await Promise.all([api("continue"), api("reading"), api("notes?limit=20"), api("followups"), api("reviews"), api("activity")]);
   // The books in progress already show their notes.
   const current = new Set(books.map((it) => it.book.id));
   const others = notes.filter((n) => !current.has(n.book_id));
@@ -408,6 +456,7 @@ async function readingView() {
   };
   // Overdue quizzes do not pile up: only the oldest one shows.
   show(html`<div class="page-head"><h1>Continue reading</h1></div>
+    <section class="col">${activityGrid(days)}</section>
     ${due.length ? html`<section class="col">${dueCard(due[0])}</section>` : ""}
     <section class="col">${books.length ? html`<div class="continue-list">${books.map(continueCard)}</div>` : html`<p class="muted">Nothing in progress. Log a book with: bookshelf read <book></p>`}</section>
     ${followUps.length ? html`<section class="col"><h2>Open follow-ups <span class="muted">${followUps.length}</span></h2>${followUpList(followUps)}</section>` : ""}
@@ -415,6 +464,13 @@ async function readingView() {
     ${col("finished", "Finished", "Nothing finished yet.")}
     ${log.some((it) => ["abandoned", "reference"].includes(it.reading.status)) ? html`${col("reference", "For reference", "")}${col("abandoned", "Set aside", "")}` : ""}
     ${others.length ? html`<section class="col"><h2>Notes on other books</h2><div class="notes">${others.map((n) => noteCard(n, true))}</div></section>` : ""}`);
+  const shown = document.getElementById("activity-day");
+  app.querySelector(".activity svg").addEventListener("pointerover", (ev) => {
+    if (ev.target.dataset.text) shown.textContent = ev.target.dataset.text;
+  });
+  // On a narrow screen, start at today.
+  const scroll = app.querySelector(".activity-scroll");
+  scroll.scrollLeft = scroll.scrollWidth;
 }
 
 // ---------- papers

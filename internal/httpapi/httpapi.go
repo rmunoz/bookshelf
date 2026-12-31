@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rmunoz/bookshelf/internal/catalog"
 )
@@ -61,6 +62,7 @@ func Handler(svc *catalog.Service, o Options) http.Handler {
 	mux.HandleFunc("GET /api/notes", h.recentNotes)
 	mux.HandleFunc("GET /api/followups", h.followUps)
 	mux.HandleFunc("GET /api/reviews", h.reviews)
+	mux.HandleFunc("GET /api/activity", h.activity)
 	mux.HandleFunc("GET /api/search", h.search)
 	mux.HandleFunc("GET /api/search/pages", h.searchPages)
 	mux.HandleFunc("GET /api/books/{ref}/pdf", h.pdf)
@@ -326,6 +328,17 @@ func (h *handler) reviews(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.reply(w, map[string]any{"reviews": items})
+}
+
+// activity returns the days with something done in the last year or so.
+func (h *handler) activity(w http.ResponseWriter, r *http.Request) {
+	// 53 weeks cover the grid whatever day of the week it is.
+	days, err := h.svc.Activity(r.Context(), time.Now().AddDate(0, 0, -53*7).Format(time.DateOnly))
+	if err != nil {
+		h.failFor(w, r, err)
+		return
+	}
+	h.reply(w, map[string]any{"days": days})
 }
 
 func (h *handler) search(w http.ResponseWriter, r *http.Request) {

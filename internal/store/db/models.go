@@ -179,6 +179,12 @@ type Progress struct {
 	MarkedOn string
 }
 
+type ProgressLog struct {
+	BookID   dbtype.UUID
+	EntryKey string
+	DoneOn   string
+}
+
 type Reading struct {
 	ID         dbtype.UUID
 	BookID     dbtype.UUID

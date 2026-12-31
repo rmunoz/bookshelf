@@ -1,6 +1,7 @@
 # bookshelf — Design
 
-> Status: v1 · 2026-12-19 · phases 1–4 implemented
+> Status: 2026-12-31 · phases 1–5 implemented (v0.17); 1.0 after a period of real
+> use without surprises
 
 `bookshelf` is a personal catalog of the books I own, physical and digital. It is
 built so that Claude can read the catalog from any session (via MCP), help add
@@ -24,7 +25,8 @@ chapter granularity using the tables of contents of the books I already have.
   explicit gaps ("nothing in your library covers Y; consider Z").
 - **Context-efficient retrieval.** The catalog never needs to be loaded into
   context in full: search returns compact hits, details are fetched on demand.
-- A clean core that a future read-only HTTP API and web UI can reuse.
+- A clean core shared by the CLI, the TUI, the MCP server and the read-only
+  web UI.
 
 ### Non-goals (for now)
 
@@ -67,7 +69,7 @@ chapter granularity using the tables of contents of the books I already have.
 | **Area** | Closed, small set of top-level fields: Mathematics, Computer Science, Physics, Philosophy, Fiction… Exactly one per book. |
 | **Topic** | Controlled vocabulary, hierarchical, scoped to an area: Mathematics → Analysis → Functional Analysis. Books have many topics, one of them primary. |
 | **TOC entry** | One node of the table of contents (part, chapter, section…), ordered, with optional page numbers. |
-| **Book relation** | Typed edge between two books: prerequisite, follow-up, companion, alternative, same series. Powers learning paths and the future "related books" view. |
+| **Book relation** | Typed edge between two books: prerequisite, follow-up, companion, alternative, new edition, optionally linking chapters. Powers learning paths, related books and the graph. |
 | **Series** | For fiction mostly: name plus position of each book. |
 
 Topics are only created deliberately (by Claude during intake or retagging, or
@@ -77,8 +79,9 @@ keeps the vocabulary clean and makes retagging sessions tractable.
 ### Ownership vs. usage
 
 The catalog (what I own) is kept strictly apart from usage data (what I read,
-what I think). Phase 4 adds `readings` and `notes` tables that reference books
-and TOC entries but never modify catalog tables.
+what I think). Usage tables (readings, notes, progress, learning paths,
+follow-ups, reviews) reference books and TOC entries but never modify catalog
+tables. They are in backups, not in export/import.
 
 ---
 
@@ -129,10 +132,30 @@ Timestamps are stored as `DATETIME` (RFC 3339 in UTC), set by the application.
 
 ---
 
-## 4. Schema (v1)
+## 4. Schema
+
+The goose migrations in `internal/store/migrations/` are the source of truth;
+they are embedded and applied on open.
+
+| Migration | Adds |
+|---|---|
+| 00001–00003 | catalog, `search_fts`, seeded areas |
+| 00004 | `readings`, `notes` |
+| 00005 | `embeddings` |
+| 00006–00008 | page offset of PDF copies, PDF page index |
+| 00009–00010 | notes in their language, `notes_fts` |
+| 00011 | learning paths |
+| 00012–00013 | wish list, papers |
+| 00014 | `progress` |
+| 00015–00016 | date a book was added, chapter links |
+| 00017 | `follow_ups` |
+| 00018 | `reviews`, `review_sessions`, `review_answers` |
+| 00019 | `progress_log`: the day each part was finished |
+
+The core of the catalog, as first created and later extended:
 
 ```sql
--- 00001_init.sql
+-- 00001_catalog.sql
 
 CREATE TABLE areas (
     id          TEXT PRIMARY KEY,             -- UUIDv7
@@ -286,10 +309,7 @@ CREATE VIRTUAL TABLE search_fts USING fts5(
 );
 ```
 
-### Later migrations
-
-Schema changes are goose migrations in `internal/store/migrations/`, applied
-on open.
+### Selected later migrations
 
 ```sql
 -- 00004 usage, kept apart from the catalog
@@ -383,7 +403,7 @@ finished or abandoned pass starts a new one (a re-read).
 ## 5. Architecture
 
 ```
-cmd/bookshelf/            main: wires config, store, catalog, and the CLI root
+cmd/bookshelf/            main: the CLI entry point
 internal/
   config/                db path resolution, config.toml
   store/                 database access
@@ -392,23 +412,25 @@ internal/
     db/                  sqlc-generated code (do not edit)
     dbtype/              UUID and other column types
   catalog/               domain types + service: the use cases every adapter calls
-  search/                FTS query building and ranking; later hybrid FTS + vectors
-  embed/                 (phase 3) Ollama client, embedding jobs
+  embed/                 Ollama client
   lookup/                ISBN metadata: Open Library, Google Books
   cli/                   command tree (fang + cobra), --json output
   render/                Markdown rendering of books (CLI show, TUI)
   tui/                   Bubble Tea library browser
   mcpserver/             MCP server adapter
-  httpapi/               (future) read-only JSON API
-web/                     (future) web UI
+  httpapi/               read-only JSON API
+  remote/                backup to Proton Drive
+  service/               macOS LaunchAgents (web UI, daily backup)
+web/                     web UI (static files, embedded)
+scripts/demo/            demo library and README screenshots
 .claude/skills/          Claude skills (project scope: available in sessions opened in this repo)
 .mcp.json                project-scope MCP registration (write mode, for intake sessions)
 sqlc.yaml
 ```
 
 **Dependency rule:** `cli`, `tui`, `mcpserver`, `httpapi` → `catalog` → `store`.
-Adapters never touch `store` directly; `catalog` never imports an adapter. This
-keeps the future API a thin layer over the same service the CLI and MCP use.
+Adapters never use `store` for data (the CLI only opens it); `catalog` never
+imports an adapter. This keeps each adapter a thin layer over one service.
 
 ### Libraries
 
@@ -419,13 +441,13 @@ keeps the future API a thin layer over the same service the CLI and MCP use.
 | Styling, tables, trees | `charm.land/lipgloss/v2` (incl. `table`, `tree`) |
 | Forms | `charm.land/huh/v2` |
 | Markdown rendering | `charm.land/glamour/v2` |
-| Logging | `log/slog` (with `charmbracelet/log` handler for the terminal) |
+| Logging | `log/slog` |
 | SQLite driver | `modernc.org/sqlite` |
 | Migrations | `github.com/pressly/goose/v3` |
 | Query codegen | `sqlc` |
 | MCP | `github.com/modelcontextprotocol/go-sdk` |
 | UUIDs | standard library `uuid` (v7) |
-| HTTP (future) | standard library `net/http` (method + path patterns) |
+| HTTP | standard library `net/http` (method + path patterns) |
 
 ---
 
@@ -532,9 +554,19 @@ tree, live full-text search.
 | `bookshelf add` | Interactive form (`huh`). `--isbn <isbn>` pre-fills from Open Library / Google Books. `--json <file\|->` adds a book document. |
 | `bookshelf list` | Table of books with filters: `--area`, `--topic`, `--level`, `--format`, `--needs-review`, `--sort added`, `--limit`. |
 | `bookshelf review` | Books flagged for review with their review notes and empty fields. |
+| `bookshelf read` / `reading` | Log a reading status; show the reading log. |
+| `bookshelf notes [book]` | List, add, edit and delete notes. |
+| `bookshelf progress <book>` | How far I am; mark chapters done. |
+| `bookshelf path` | Saved learning paths: show, done, undone. |
+| `bookshelf papers` / `wishlist` | Papers; books I may buy. |
+| `bookshelf quizzes` | Chapters to be quizzed on; `drop` stops one. |
+| `bookshelf areas` | List the areas. |
+| `bookshelf lookup <isbn>` | Draft document from public metadata. |
+| `bookshelf pdf <book> [entry]` | Where a chapter is in my PDF copy. |
+| `bookshelf serve` / `service` | Web UI; keep it running as a LaunchAgent. |
 | `bookshelf followups [book]` | Open follow-ups and what covers them; `done` and `drop` close one. |
 | `bookshelf show <id\|isbn>` | Book detail rendered with glamour; `--toc` to include the TOC. |
-| `bookshelf search <query>` | Full-text (later hybrid) search, grouped by book. |
+| `bookshelf search <query>` | Hybrid (words and meaning) search, grouped by book; `--pages` searches PDF text. |
 | `bookshelf edit <id>` | Opens the book document in `$EDITOR`, validates, saves. |
 | `bookshelf rm <id>` | Delete a book (with confirmation). |
 | `bookshelf topics` | `list` (tree with counts), `add`, `rename`, `move`, `merge`. |
@@ -543,7 +575,7 @@ tree, live full-text search.
 | `bookshelf export` / `import` | JSON export / import of the full catalog. |
 | `bookshelf backup [dest]` | Snapshot with `VACUUM INTO`. |
 | `bookshelf reindex` | Rebuild the FTS index. |
-| `bookshelf embed` | (phase 3) Compute missing embeddings via Ollama. |
+| `bookshelf embed` | Compute missing embeddings via Ollama. |
 | `bookshelf scan` | Compare `pdf_root` with the catalog: new, moved and missing PDFs, copies not indexed. Read-only. |
 | `bookshelf index-pages` | Extract the text of PDF copies (`pdftotext`) into the page-level FTS index; skips unchanged files. `--force`, `--book`. |
 | `bookshelf search --pages` | Search the text of indexed PDF pages; shows PDF page, printed page and section. |
@@ -573,6 +605,9 @@ Book references accept a full ID, the short ID (last 8 characters) or an ISBN.
 
 | Tool | Mode | Input | Output |
 |---|---|---|---|
+| `review_queue` | read | — | Books flagged for review and what each is missing |
+| `book_progress` | read | `book` | Percentage and entries done or skipped |
+| `mark_progress` | usage | `book`, `entries`, `state`, `date` | Percentage and follow-ups to ask about |
 | `search` | read | `query`, optional `area`, `topic`, `level`, `format`, `limit`, `entries_per_book`, `mode` | Hits grouped by book with matching TOC entries and their path; `semantic` status |
 | `get_book` | read | `book` | Book document without TOC, plus TOC entry count |
 | `get_toc` | read | `book`, optional `entry_id`, `max_depth` | TOC (sub)tree |
@@ -652,7 +687,7 @@ by each client, so it needs no service.
 
 - **API** (`internal/httpapi`, stdlib `ServeMux`, GET only): `config`,
   `stats`, `taxonomy`, `books` (filters), `books/{ref}`, `books/{ref}/related`,
-  `books/{ref}/usage`, `reading`, `continue`, `paths`, `paths/{ref}`, `notes`, `followups`, `reviews`, `search`,
+  `books/{ref}/usage`, `reading`, `continue`, `paths`, `paths/{ref}`, `notes`, `followups`, `reviews`, `activity`, `review`, `search`,
   `graph`. File paths of
   copies are never returned.
 - **UI** (`web/static`, embedded, vanilla ES modules, no build step):
@@ -670,6 +705,10 @@ by each client, so it needs no service.
   - Reading: each book in progress with percentage, the next
     pending entry after the last one done, and its three latest notes; then up
     next, open follow-ups, finished, and notes on other books.
+  - Activity: at the top of Reading, a year of days shaded by what was done
+    (chapters and sections finished, notes, quizzes, path tasks), today at the
+    right edge; pointing at a day lists it, with the path it belongs to. No
+    streaks or totals to beat.
   - Wish list: books to maybe buy, by priority, filtered by publisher.
   - Papers: the scientific papers.
   - Paths: saved learning paths with progress, and each path's steps with the
@@ -790,6 +829,9 @@ Shared principles:
 Out of scope: flashcard export, scores or streaks, notifications, answering in
 the web UI.
 
+- [x] **Activity grid** (table `progress_log`): the days something was
+  finished, noted or answered, on the Reading page.
+
 Success after a month: some follow-ups closed and most offered reviews
 answered. If reviews keep being declined, make them shorter or rarer.
 
@@ -798,9 +840,9 @@ answered. If reviews keep being declined, make them shorter or rarer.
 ## 13. Open questions
 
 - Seeded areas: Mathematics, Computer Science, Physics, Philosophy, Fiction,
-  General Non-fiction. Revisit after the first intake sessions.
+  General Non-fiction; more are added as needed (Economics & Finance).
 - PDFs live in `~/Books` (`pdf_root`); intake stores `file_path` relative to
-  it. Proton Drive stays out of the picture for now: only a local folder.
+  it. Proton Drive only holds the backup (§3).
 - Page text is searched with FTS5 only; embedding pages was judged overkill
   (chunking and vectors for ~100 books would dwarf the catalog for little gain
   over locating the section and reading its pages).

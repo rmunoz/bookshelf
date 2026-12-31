@@ -295,6 +295,34 @@ func (s *Service) MarkProgress(ctx context.Context, bookID uuid.UUID, ch Progres
 				}
 			}
 		}
+		// The log keeps the day each part was first finished; undoing or
+		// skipping a part takes back its own days and those around it.
+		for _, t := range targets {
+			if ch.State == ProgressDone {
+				if len(ch.Date) == len(time.DateOnly) {
+					if err := tx.LogDone(ctx, db.LogDoneParams{BookID: dbID(bookID), EntryKey: key(t), DoneOn: ch.Date}); err != nil {
+						return err
+					}
+				}
+				continue
+			}
+			undone := []uuid.UUID{{}} // the whole book no longer holds
+			if t == (uuid.UUID{}) {
+				for id := range entryIndex(b.TOC) {
+					undone = append(undone, id)
+				}
+			} else {
+				related, _ := lineage(b.TOC, t)
+				for id := range related {
+					undone = append(undone, id)
+				}
+			}
+			for _, id := range undone {
+				if err := tx.UnlogDone(ctx, db.UnlogDoneParams{BookID: dbID(bookID), EntryKey: key(id)}); err != nil {
+					return err
+				}
+			}
+		}
 		for id, v := range m {
 			if old[id] != v {
 				if err := tx.SetProgress(ctx, db.SetProgressParams{BookID: dbID(bookID), EntryKey: key(id), State: string(v.state), MarkedOn: v.date}); err != nil {

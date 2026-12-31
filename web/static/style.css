@@ -355,3 +355,17 @@ header nav a, nav a[data-nav] { white-space: nowrap; }
 .badge.outcome-good { color: var(--rel-companion); border-color: currentColor; }
 .badge.outcome-partial { color: var(--rel-prerequisite); border-color: currentColor; }
 .badge.outcome-missed { color: var(--area-fiction); border-color: currentColor; }
+
+/* Activity grid */
+.activity { max-width: 900px; padding: 14px 18px; }
+.activity-scroll { overflow-x: auto; }
+.activity svg { display: block; width: 100%; min-width: 560px; margin-top: 8px; }
+.activity text { font-size: 10px; fill: var(--muted); }
+.activity .l0 { fill: var(--chip); background: var(--chip); }
+.activity .l1 { fill: color-mix(in srgb, var(--accent) 30%, var(--chip)); background: color-mix(in srgb, var(--accent) 30%, var(--chip)); }
+.activity .l2 { fill: color-mix(in srgb, var(--accent) 55%, var(--chip)); background: color-mix(in srgb, var(--accent) 55%, var(--chip)); }
+.activity .l3 { fill: color-mix(in srgb, var(--accent) 78%, var(--chip)); background: color-mix(in srgb, var(--accent) 78%, var(--chip)); }
+.activity .l4 { fill: var(--accent); background: var(--accent); }
+.activity-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; margin-top: 6px; }
+.activity-key { display: flex; gap: 3px; align-items: center; white-space: nowrap; }
+.activity-key i { width: 10px; height: 10px; border-radius: 2px; }
