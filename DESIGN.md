@@ -591,6 +591,9 @@ Book references accept a full ID, the short ID (last 8 characters) or an ISBN.
 | `add_note` | usage | `book`, `text`, optional `entry`, `lang`, `text_en`, `source`, `page` | Note |
 | `add_follow_ups` | usage | `follow_ups`: `book`, `kind`, `text`, optional `entry`, `note_id`, `target_book`, `target_entry` | The added follow-ups |
 | `follow_ups` | read | optional `book`, `status` | What to come back to and what covers it |
+| `quizzes` | read | optional `book`, `entry`, `due` | Scheduled quizzes; with `entry`, the past questions and answers |
+| `schedule_quiz` | usage | `book`, `entry`, `due`, `drop` | The scheduled quiz |
+| `record_quiz` | usage | `book`, `entry`, `date`, `answers` | Result and next date |
 | `update_follow_up` | usage | `id`, `status`, `resolution`, `target_book`, `target_entry` | Follow-up |
 | `lookup_isbn` | write mode | `isbn` | Draft document from Open Library / Google Books |
 | `add_book` | write | `document` | Created id, validation warnings |
@@ -632,6 +635,7 @@ Copying a skill (e.g. `learning-path`) to `~/.claude/skills/` makes it global.
 | `reading-notes` | Voice or typed reading sessions: confirm book and chapter, keep the user's words and language, add an English rendering, save with `add_note` and echo back what was saved. |
 | `wishlist` | Keep books to maybe buy and rank them against gaps and owned books when an offer arrives. |
 | `add-paper` | Add a scientific paper (PDF, DOI, arXiv, ePrint) and place it in a learning path. |
+| `quiz` | Ask review questions and store the answers and feedback. |
 | `reading-progress` | Mark finished or skipped chapters and report the percentage. |
 | `learning-path` | For a goal, search the catalog, read the relevant TOCs, and produce an ordered chapter-level path using owned books, with prerequisites and explicit gaps (books worth acquiring). |
 
@@ -648,7 +652,7 @@ by each client, so it needs no service.
 
 - **API** (`internal/httpapi`, stdlib `ServeMux`, GET only): `config`,
   `stats`, `taxonomy`, `books` (filters), `books/{ref}`, `books/{ref}/related`,
-  `books/{ref}/usage`, `reading`, `continue`, `paths`, `paths/{ref}`, `notes`, `followups`, `search`,
+  `books/{ref}/usage`, `reading`, `continue`, `paths`, `paths/{ref}`, `notes`, `followups`, `reviews`, `search`,
   `graph`. File paths of
   copies are never returned.
 - **UI** (`web/static`, embedded, vanilla ES modules, no build step):
@@ -734,7 +738,7 @@ Tracked as GitHub milestones and issues in `rmunoz/bookshelf`.
   `path_steps`, `path_items`; MCP tools, `bookshelf path`, web UI). Like readings and notes
   they are usage data: not part of export/import, but in `backup`.
 
-**Phase 5 — Retention** (follow-ups built, review questions planned)
+**Phase 5 — Retention** ✓
 
 Two features that bring reading notes back to the user. Follow-ups come first;
 each is its own PR and minor release.
@@ -760,7 +764,8 @@ Shared principles:
     closes only when the user is satisfied.
   - Shown when starting a related chapter, on asking what is pending, and on
     the web Reading page. Learning paths are not changed automatically.
-- [ ] **Review questions**: remember a chapter weeks after reading it.
+- [x] **Review questions** (tables `reviews`, `review_sessions`,
+  `review_answers`; `bookshelf quizzes`, `quiz` skill): remember a chapter weeks after reading it.
   - Offered when a chapter is done (exercise sections do not count); the user
     can decline.
   - 3 to 5 questions, answered by voice or text, built from the user's notes,
@@ -769,11 +774,18 @@ Shared principles:
   - Immediate feedback, with the section or page to reread.
   - First review about a week after finishing, then about one and three
     months; a poor answer brings the next one sooner.
-  - Stored: the questions, the dates and the outcome (good, partial, missed).
-    Answers are discarded.
+  - Stored: the questions, the user's answers in their own words and language,
+    the feedback, the section to reread, the dates and the outcome (good,
+    partial, missed). Past quizzes are read on the book page, folded.
+  - A missed question brings the next quiz back in a week. Otherwise the gap is
+    about one month, then three, halved after a partial result; a good third
+    pass ends the schedule.
+  - Named "quiz" in commands and tools: "review" already means catalog entries
+    flagged for fixing.
   - Overdue reviews do not pile up: one chapter at a time, oldest first. No
     notifications: a due review is mentioned when a reading session starts and
-    shown on the web Reading page.
+    shown on the web Reading page, and the next date on the chapter in the book's
+  contents.
 
 Out of scope: flashcard export, scores or streaks, notifications, answering in
 the web UI.

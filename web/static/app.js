@@ -159,15 +159,15 @@ async function libraryView(params) {
 
 // ---------- book
 
-function tocList(entries, depth = 0, noted = new Set(), marks = new Map(), linked = new Set()) {
+function tocList(entries, depth = 0, noted = new Set(), marks = new Map(), linked = new Set(), due = new Map()) {
   return html`<ul>${entries.map((e) => {
     const kind = e.kind || (depth === 0 ? "chapter" : "section");
     const mark = noted.has(e.id) ? html` <button class="note-mark" data-note="${e.id}" title="You have notes here">✎</button>` : "";
     const inside = (es = []) => es.some((c) => linked.has(c.id) || inside(c.children));
     const link = linked.has(e.id) ? html` <button class="link-mark" data-link="${e.id}" title="Connects to another book">↔</button>` : inside(e.children) ? html` <span class="link-mark inside" title="A section inside connects to another book">↔</span>` : "";
-    const row = (cls) => html`<div class="entry ${cls}" id="toc-${e.id}"><span class="label">${e.label || ""}</span><span>${e.title}${mark}${link}${marks.get(e.id) === "done" ? html` <span class="read-mark" title="Read">✓</span>` : marks.get(e.id) === "skipped" ? html` <span class="muted">skipped</span>` : ""}</span><span class="page">${e.page_start || ""}</span></div>`;
+    const row = (cls) => html`<div class="entry ${cls}" id="toc-${e.id}"><span class="label">${e.label || ""}</span><span>${e.title}${mark}${link}${due.has(e.id) ? quizTag(due.get(e.id)) : ""}${marks.get(e.id) === "done" ? html` <span class="read-mark" title="Read">✓</span>` : marks.get(e.id) === "skipped" ? html` <span class="muted">skipped</span>` : ""}</span><span class="page">${e.page_start || ""}</span></div>`;
     if (e.children?.length) {
-      return html`<li class="k-${kind}"><details ${raw(depth === 0 ? "" : "")}><summary>${row("")}</summary>${tocList(e.children, depth + 1, noted, marks, linked)}</details></li>`;
+      return html`<li class="k-${kind}"><details ${raw(depth === 0 ? "" : "")}><summary>${row("")}</summary>${tocList(e.children, depth + 1, noted, marks, linked, due)}</details></li>`;
     }
     return html`<li class="k-${kind}">${row("leaf")}</li>`;
   })}</ul>`;
@@ -180,13 +180,15 @@ function relationChip(r) {
   return html`<span class="chip rel-chip" style="background:var(--rel-${raw(kind)})">${incoming ? "← " : "→ "}${text}</span>`;
 }
 
-async function bookView(id, openNotes = false) {
+async function bookView(id, openNotes = false, openQuizzes = false) {
   const ref = encodeURIComponent(id);
   const [b, { related, links }, usage] = await Promise.all([api(`books/${ref}`), api(`books/${ref}/related`), api(`books/${ref}/usage`)]);
   const latest = usage.readings[0];
   const notedEntries = new Set(usage.notes.map((n) => n.entry_id).filter(Boolean));
   const linked = new Set(links.map((l) => l.entry?.id).filter(Boolean));
   const marks = new Map([...(usage.progress?.done || []).map((e) => [e, "done"]), ...(usage.progress?.skipped || []).map((e) => [e, "skipped"])]);
+  const scheduled = new Map(usage.reviews.filter((r) => r.entry && r.due).map((r) => [r.entry.id, r]));
+  const taken = usage.reviews.filter((r) => r.quizzes);
   document.title = `${b.title} · bookshelf`;
   const authors = b.authors.map((a) => (a.role && a.role !== "author" ? `${a.name} (${a.role})` : a.name)).join(", ");
   const facts = [
@@ -227,7 +229,7 @@ async function bookView(id, openNotes = false) {
       ${b.toc?.length ? html`<section class="section">
         <h2>Contents <span class="muted" style="font-size:14px;font-family:var(--sans);font-weight:400">${plural(tocCount(b.toc), "entry").replace("entrys", "entries")}</span>
           <span class="actions"><button class="btn" id="toc-toggle">Expand all</button></span></h2>
-        <div class="panel toc">${tocList(b.toc, 0, notedEntries, marks, linked)}</div>
+        <div class="panel toc">${tocList(b.toc, 0, notedEntries, marks, linked, scheduled)}</div>
       </section>` : ""}
 
       ${links.length ? html`<section class="section">
@@ -248,6 +250,11 @@ async function bookView(id, openNotes = false) {
         <summary><h2>Your notes <span class="muted" style="font-size:14px;font-family:var(--sans);font-weight:400">${plural(usage.notes.length, "note")}</span></h2></summary>
         <div class="notes">${usage.notes.map(noteCard)}</div>
       </details>` : ""}
+
+      ${taken.length ? html`<details class="section fold" id="quizzes">
+        <summary><h2>Past quizzes <span class="muted" style="font-size:14px;font-family:var(--sans);font-weight:400">${plural(taken.reduce((n, r) => n + r.quizzes, 0), "quiz").replace("quizs", "quizzes")}</span></h2></summary>
+        <div class="notes">${taken.map(quizHistory)}</div>
+      </details>` : ""}
     </div>
   </article>`);
 
@@ -259,6 +266,10 @@ async function bookView(id, openNotes = false) {
     ev.preventDefault();
     document.getElementById("notes").open = true;
     document.getElementById(`note-${m.dataset.note}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }));
+  app.querySelectorAll(".quiz-tag").forEach((t) => t.addEventListener("click", (ev) => {
+    // Inside a <summary>: do not also fold the chapter.
+    ev.stopPropagation();
   }));
   const toggle = document.getElementById("toc-toggle");
   toggle?.addEventListener("click", () => {
@@ -289,6 +300,11 @@ async function bookView(id, openNotes = false) {
     notes.open = true;
     notes.scrollIntoView();
   }
+  const quizzes = document.getElementById("quizzes");
+  if (openQuizzes && quizzes) {
+    quizzes.open = true;
+    quizzes.scrollIntoView();
+  }
 }
 
 function openNode(n) {
@@ -311,6 +327,43 @@ function noteCard(n, withBook = false) {
     <div class="note-head">${where.length ? html`<span class="where">${where.map((w, i) => html`${i ? " › " : ""}${w}`)}</span>` : ""}<span class="muted">${n.page ? `p. ${n.page} · ` : ""}${n.source === "voice" ? "🎙 " : ""}${fmtDate(n.created_at)}</span> ${n.lang && n.lang !== "en" ? html`<span class="badge" title="Written in this language">${n.lang}</span>` : ""}</div>
     <div class="note-body" lang="${n.lang || "en"}">${n.body}</div>
     ${n.body_en ? html`<details class="note-en"><summary>English rendering</summary><div class="note-body">${n.body_en}</div></details>` : ""}
+  </div>`;
+}
+
+// A day without a time reads the same in every time zone.
+const fmtDay = (day) => new Date(day).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+function quizTag(r) {
+  return html` <span class="badge quiz-tag ${r.is_due ? "due" : ""}">↻ ${r.is_due ? "quiz due" : `next quiz ${fmtDay(r.due)}`}</span>`;
+}
+
+const tallyText = (t) => ["good", "partial", "missed"].filter((k) => t[k]).map((k) => `${t[k]} ${k}`).join(", ");
+
+// dueCard shows one review that is due, without its questions.
+function dueCard(r) {
+  const what = r.entry ? entryName(r.entry) : "the whole book";
+  return html`<article class="panel due-card">
+    <div class="note-head"><span class="where">↻ Due for a quiz: ${what}</span><span class="muted">due ${fmtDay(r.due)}</span></div>
+    <div><a href="#/book/${r.book_id}">${r.book_title}</a></div>
+    ${r.last ? html`<p>Last time (${fmtDay(r.last.on)}): ${tallyText(r.last)}
+      ${r.last.reread?.length ? html`<br><span class="muted">Worth rereading: ${r.last.reread.map(entryName).join(" · ")}</span>` : ""}
+      <br><a href="#/book/${r.book_id}?quizzes">Past quizzes →</a></p>` : ""}
+    <p class="muted">To answer, tell Claude: <code>quiz me</code></p>
+  </article>`;
+}
+
+// quizHistory lists the quizzes on one chapter, each folded.
+function quizHistory(r) {
+  return html`<div class="panel note">
+    <div class="note-head"><span class="where">${r.entry ? entryName(r.entry) : "Whole book"}</span><span class="muted">${r.due ? `next ${fmtDay(r.due)}` : "no more quizzes"}</span></div>
+    ${r.sessions.map((q) => html`<details class="quiz">
+      <summary>${fmtDay(q.on)} <span class="badge outcome-${q.outcome}">${q.outcome}</span></summary>
+      ${q.answers.map((a, i) => html`<div class="answer">
+        <div><strong>${i + 1}. ${a.question}</strong> <span class="badge outcome-${a.outcome}">${a.outcome}</span></div>
+        <div class="note-body" lang="${a.lang}">${a.answer || "I did not know."}</div>
+        <div class="muted">${a.feedback}${a.section ? ` Reread ${entryName(a.section)}.` : ""}</div>
+      </div>`)}
+    </details>`)}
   </div>`;
 }
 
@@ -343,7 +396,7 @@ function followUpList(items) {
 }
 
 async function readingView() {
-  const [{ books }, { log }, { notes }, { follow_ups: followUps }] = await Promise.all([api("continue"), api("reading"), api("notes?limit=20"), api("followups")]);
+  const [{ books }, { log }, { notes }, { follow_ups: followUps }, { reviews: due }] = await Promise.all([api("continue"), api("reading"), api("notes?limit=20"), api("followups"), api("reviews")]);
   // The books in progress already show their notes.
   const current = new Set(books.map((it) => it.book.id));
   const others = notes.filter((n) => !current.has(n.book_id));
@@ -353,7 +406,9 @@ async function readingView() {
       ${items.length ? html`<div class="shelf">${items.map((it) => card(it.book, html`<div class="row">${readingDates(it.reading)} <span class="stars">${stars(it.reading.rating)}</span></div>`))}</div>` : html`<p class="muted">${empty}</p>`}
     </section>`;
   };
+  // Overdue quizzes do not pile up: only the oldest one shows.
   show(html`<div class="page-head"><h1>Continue reading</h1></div>
+    ${due.length ? html`<section class="col">${dueCard(due[0])}</section>` : ""}
     <section class="col">${books.length ? html`<div class="continue-list">${books.map(continueCard)}</div>` : html`<p class="muted">Nothing in progress. Log a book with: bookshelf read <book></p>`}</section>
     ${followUps.length ? html`<section class="col"><h2>Open follow-ups <span class="muted">${followUps.length}</span></h2>${followUpList(followUps)}</section>` : ""}
     ${col("want", "Up next", "Nothing queued: bookshelf read <book> want")}
@@ -599,7 +654,7 @@ async function route() {
     switch (parts[0]) {
       case undefined:
       case "library": return await libraryView(params);
-      case "book": return await bookView(decodeURIComponent(parts[1] || ""), params.has("notes"));
+      case "book": return await bookView(decodeURIComponent(parts[1] || ""), params.has("notes"), params.has("quizzes"));
       case "graph": return await graphView(params);
       case "search": return await searchView(params);
       case "pdf": return await pdfView(decodeURIComponent(parts[1] || ""), params);
@@ -614,8 +669,8 @@ async function route() {
   } catch (err) {
     show(html`<div class="error">${err.message}</div>`);
   } finally {
-    // ?notes has already scrolled to the notes.
-    if (!params.has("notes")) window.scrollTo(0, 0);
+    // ?notes and ?quizzes have already scrolled to their section.
+    if (!params.has("notes") && !params.has("quizzes")) window.scrollTo(0, 0);
   }
 }
 

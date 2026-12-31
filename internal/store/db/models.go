@@ -200,6 +200,33 @@ type RelationLink struct {
 	CreatedAt  time.Time
 }
 
+type Review struct {
+	ID        dbtype.UUID
+	BookID    dbtype.UUID
+	EntryKey  string
+	DueOn     sql.NullString
+	CreatedAt time.Time
+}
+
+type ReviewAnswer struct {
+	ID         dbtype.UUID
+	SessionID  dbtype.UUID
+	Ordinal    int64
+	Question   string
+	Answer     string
+	Lang       string
+	Outcome    string
+	Feedback   string
+	SectionKey string
+}
+
+type ReviewSession struct {
+	ID         dbtype.UUID
+	ReviewID   dbtype.UUID
+	ReviewedOn string
+	Outcome    string
+}
+
 type Series struct {
 	ID        dbtype.UUID
 	Name      string

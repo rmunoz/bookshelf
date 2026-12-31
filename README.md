@@ -37,6 +37,9 @@ locally. See [DESIGN.md](DESIGN.md) for the design.
   sections ("Exercises", "Problems") never hold a chapter open.
 - **Follow-ups.** What you said in your notes you wanted to come back to, with
   the chapter you own that covers it; Claude asks about it when you get there.
+- **Review questions.** A week after you finish a chapter, and then about one
+  and three months later, say "quiz me": a few questions built from your notes,
+  with feedback. Your answers and the feedback are kept to look back at.
 - **Scientific papers.** Listed apart from books, but searched, indexed,
   annotated and placed in learning paths like them.
 - **Wish list.** Books you may buy, by priority, kept out of your library until
@@ -95,6 +98,7 @@ bookshelf notes add 258b4b1d --entry 4.11 --lang es --source voice --page 212 \
 bookshelf progress 258b4b1d 3 4.1   # mark a chapter and a section as done
 bookshelf progress 258b4b1d      # how far you are
 bookshelf followups              # what you wanted to come back to (done, drop)
+bookshelf quizzes                # chapters to be quizzed on again (drop)
 bookshelf path                   # saved learning paths (show, done, undone)
 bookshelf papers                 # the scientific papers
 bookshelf wishlist               # books you may buy (bought <book> when you do)
@@ -120,9 +124,9 @@ Books are referenced by full ID, short ID (last 8 characters) or ISBN. Run
 It opens on the library, with covers and filters (area, topic, level,
 format). The **Reading** page has each book in progress with how far you got,
 the next section and your latest notes, followed by the rest of the reading
-log. There is also a page per
+log, with the oldest quiz that is due on top. There is also a page per
 book (a graph of its connections, TOC, chapter links, related books and your
-foldable notes), search, the
+foldable notes and past quizzes), search, the
 whole library as a graph of books joined by their topics or by topic
 similarity, learning paths with their progress, papers,
 the wish list and the review queue. The library sorts by title or by what was
@@ -259,7 +263,7 @@ classification. `suggest-relations` proposes links between chapters of different
 books. `learning-path` builds a chapter-level study plan from your
 books, and works in any session where the MCP server is registered.
 `reading-notes` turns a dictation into a note, `reading-progress` records what
-you finished, and `wishlist` keeps the books you may buy.
+you finished, `quiz` asks you about chapters you read, and `wishlist` keeps the books you may buy.
 
 **Everywhere else.** Register the server read-only for all your sessions:
 
@@ -269,8 +273,9 @@ claude mcp add --scope user bookshelf -- bookshelf mcp
 
 Read tools: `search`, `get_book`, `get_toc`, `browse`, `list_taxonomy`,
 `related_books`, `locate_in_pdf`, `search_pages`, `scan_library`, `reading_log`,
-`get_notes`, `learning_paths`, `book_progress`, `review_queue`, `follow_ups`. Usage tools
+`get_notes`, `learning_paths`, `book_progress`, `review_queue`, `follow_ups`, `quizzes`. Usage tools
 `log_reading`, `add_note`, `add_follow_ups`, `update_follow_up`,
+`schedule_quiz`, `record_quiz`,
 `save_learning_path`, `mark_progress` and `mark_path_progress` record what you read, think and plan, only when you ask.
 Write tools — `lookup_isbn`, `add_book`, `update_book`, `manage_topics`,
 `relate_books` — need `bookshelf mcp --write`, which this repository's
